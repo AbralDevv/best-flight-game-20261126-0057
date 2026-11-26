@@ -1,13 +1,18 @@
-
 export const GAME_TITLE = 'SKYLINE COURIER';
 export const GAME_SUBTITLE = 'ISLAND RUN';
-
 export const STEP = 1 / 60;
 export const MAX_FRAME_DT = 0.05;
-
 export const MS_TO_KNOTS = 1.943844;
 export const METERS_TO_FEET = 3.28084;
 export const MS_TO_FPM = 196.8504;
+export const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+export const normAngle = (rad) => {
+  let a = rad;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+};
+export const font = (w, s) => `${w} ${s}px "Segoe UI",system-ui,sans-serif`;
 
 export const SCREEN = {
   TITLE: 'title',
@@ -30,7 +35,6 @@ export const FLIGHT = {
   dragBase: 0.0058,
   dragInduced: 0.0046,
   dragAirbrake: 0.0115,
-  liftCoeff: 0.0031,
   rollRate: 2.35,
   pitchRate: 1.55,
   maxRoll: 1.08,
@@ -54,7 +58,6 @@ export const CAMERA = {
   farClip: 3800,
   followDist: 23,
   followHeight: 6.2,
-  lookAhead: 46,
   yawLag: 6.5,
   pitchLag: 5.5,
   rollLag: 6.2,
@@ -66,7 +69,6 @@ export const WORLD = {
   archipelagoRadius: 2300,
   ringRadius: 21,
   ringCaptureRadius: 27,
-  ringDepthTolerance: 24,
   runwayWidth: 42,
   runwayLength: 420,
   runwayAltitude: 4.5,
@@ -126,21 +128,21 @@ export const WEATHER_PALETTES = {
   },
   storm: {
     name: 'SQUALL DUSK',
-    skyTop: '#1a2338',
-    skyMid: '#3a4966',
-    skyHorizon: '#c9885b',
-    hazeColor: 'rgba(148, 114, 96, 0.36)',
-    sunColor: '#ffbe78',
-    sunGlow: 'rgba(244, 146, 72, 0.52)',
-    seaFar: '#1c354c',
-    seaMid: '#17384d',
-    seaNear: '#0d2233',
-    foamColor: 'rgba(205, 222, 232, 0.52)',
-    cloudLight: '#c8b8b2',
-    cloudShade: '#3d485e',
-    cloudShadow: 'rgba(10, 18, 30, 0.34)',
-    sunDir: { x: 0.42, y: 0.24, z: 0.87 },
+    skyTop: '#243d66',
+    skyMid: '#5678a3',
+    skyHorizon: '#ffd584',
+    hazeColor: 'rgba(255, 208, 128, 0.44)',
+    sunColor: '#fff5c8',
+    sunGlow: 'rgba(255, 192, 92, 0.68)',
+    seaFar: '#1e5c82',
+    seaMid: '#187096',
+    seaNear: '#124a68',
+    foamColor: 'rgba(234, 248, 255, 0.68)',
+    cloudLight: '#f8ede0',
+    cloudShade: '#627a9a',
+    cloudShadow: 'rgba(12, 28, 48, 0.26)',
+    sunDir: { x: 0.36, y: 0.24, z: 0.9 },
     rainIntensity: 0.85,
-    ambientTint: 'rgba(24, 34, 56, 0.12)',
+    ambientTint: null,
   },
 };

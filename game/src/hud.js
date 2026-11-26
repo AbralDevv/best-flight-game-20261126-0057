@@ -1,6 +1,6 @@
-
 import {
-  FLIGHT,
+  clamp,
+  font,
   GAME_SUBTITLE,
   GAME_TITLE,
   METERS_TO_FEET,
@@ -10,16 +10,11 @@ import {
 } from './config.js';
 import { getActiveObjective, gradeTouchdownFPM, MISSIONS } from './missions.js';
 import { roundRect } from './render.js';
-
-function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
-}
+import { getPapiStatus } from './world.js';
 
 function formatTime(sec) {
   const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function cardinalsForDeg(deg) {
@@ -32,7 +27,7 @@ function cardinalsForDeg(deg) {
 }
 
 function drawGlassPanel(ctx, x, y, w, h, radius = 8, border = 'rgba(130, 214, 245, 0.36)') {
-  ctx.fillStyle = 'rgba(9, 20, 34, 0.72)';
+  ctx.fillStyle = 'rgba(9, 20, 34, 0.74)';
   ctx.strokeStyle = border;
   ctx.lineWidth = 1.25;
   roundRect(ctx, x, y, w, h, radius);
@@ -43,30 +38,25 @@ function drawGlassPanel(ctx, x, y, w, h, radius = 8, border = 'rgba(130, 214, 24
 function drawAttitudeAndFpv(ctx, width, height, plane) {
   const cx = width * 0.5;
   const cy = height * 0.44;
-
   ctx.save();
   ctx.beginPath();
   ctx.rect(cx - 170, cy - 125, 340, 250);
   ctx.clip();
-
   ctx.translate(cx, cy);
   ctx.rotate(-plane.roll);
 
   const pxPerDeg = 5.4;
-  const pitchDeg = (plane.pitch * 180) / Math.PI;
-  const offsetY = pitchDeg * pxPerDeg;
-
-  ctx.strokeStyle = 'rgba(116, 255, 198, 0.52)';
-  ctx.fillStyle = 'rgba(116, 255, 198, 0.72)';
-  ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
-  ctx.lineWidth = 1.4;
+  const offsetY = ((plane.pitch * 180) / Math.PI) * pxPerDeg;
+  ctx.strokeStyle = 'rgba(116, 255, 198, 0.56)';
+  ctx.fillStyle = 'rgba(116, 255, 198, 0.78)';
+  ctx.font = font(700, 10.5);
+  ctx.lineWidth = 1.5;
 
   for (let deg = -20; deg <= 20; deg += 10) {
     const y = offsetY - deg * pxPerDeg;
     if (Math.abs(y) > 120) continue;
     const halfSpan = deg === 0 ? 74 : 44;
     const gap = 24;
-
     ctx.setLineDash(deg < 0 ? [6, 5] : []);
     ctx.beginPath();
     ctx.moveTo(-halfSpan, y);
@@ -81,7 +71,6 @@ function drawAttitudeAndFpv(ctx, width, height, plane) {
       ctx.lineTo(halfSpan, y + tick);
     }
     ctx.stroke();
-
     if (deg !== 0) {
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
@@ -93,16 +82,15 @@ function drawAttitudeAndFpv(ctx, width, height, plane) {
   ctx.setLineDash([]);
   ctx.restore();
 
-  const driftRad = Math.atan2(plane.vx, plane.vz) - plane.yaw;
-  let normDrift = driftRad;
+  let normDrift = Math.atan2(plane.vx, plane.vz) - plane.yaw;
   while (normDrift > Math.PI) normDrift -= Math.PI * 2;
   while (normDrift < -Math.PI) normDrift += Math.PI * 2;
   const fpvX = clamp(cx + normDrift * 210, cx - 120, cx + 120);
   const fpvY = clamp(cy - (plane.vy / Math.max(20, plane.speed)) * 180, cy - 95, cy + 95);
 
   ctx.save();
-  ctx.strokeStyle = 'rgba(132, 255, 206, 0.88)';
-  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = 'rgba(132, 255, 206, 0.9)';
+  ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(fpvX, fpvY, 7.5, 0, Math.PI * 2);
   ctx.moveTo(fpvX - 18, fpvY);
@@ -132,7 +120,7 @@ function drawHeadingCompass(ctx, width, plane, objective) {
   ctx.clip();
 
   const startDeg = Math.floor((headingDeg - 55) / 5) * 5;
-  ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(800, 12);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
 
@@ -140,17 +128,16 @@ function drawHeadingCompass(ctx, width, plane, objective) {
     const sx = centerX + (d - headingDeg) * pxPerDeg;
     const isMajor = ((d % 30) + 30) % 30 === 0;
     const isMid = ((d % 15) + 15) % 15 === 0;
-    ctx.strokeStyle = isMajor ? 'rgba(220, 246, 255, 0.92)' : 'rgba(146, 198, 224, 0.55)';
+    ctx.strokeStyle = isMajor ? 'rgba(226, 248, 255, 0.95)' : 'rgba(146, 198, 224, 0.55)';
     ctx.lineWidth = isMajor ? 1.8 : 1;
     ctx.beginPath();
     ctx.moveTo(sx, y + h - 4);
     ctx.lineTo(sx, y + h - (isMajor ? 15 : isMid ? 11 : 8));
     ctx.stroke();
-
     if (isMajor && sx > x + 22 && sx < x + w - 22) {
       const lbl = cardinalsForDeg(d);
-      ctx.fillStyle = lbl.length === 1 ? '#ffd86b' : '#dff4ff';
-      ctx.fillText(lbl, sx, y + 6);
+      ctx.fillStyle = lbl.length === 1 ? '#ffd86b' : '#eaf7ff';
+      ctx.fillText(lbl, sx, y + 5);
     }
   }
 
@@ -169,20 +156,19 @@ function drawHeadingCompass(ctx, width, plane, objective) {
   }
   ctx.restore();
 
-  const boxW = 84;
-  const boxH = 22;
-  ctx.fillStyle = 'rgba(7, 17, 30, 0.94)';
+  const boxW = 90;
+  const boxH = 23;
+  ctx.fillStyle = 'rgba(7, 17, 30, 0.95)';
   ctx.strokeStyle = '#73e5ff';
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1.6;
   roundRect(ctx, centerX - boxW * 0.5, y + h - 5, boxW, boxH, 5);
   ctx.fill();
   ctx.stroke();
-
-  ctx.fillStyle = '#e8fbff';
-  ctx.font = '800 13px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = font(900, 14);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`HDG ${String(Math.round(headingDeg)).padStart(3, '0')}°`, centerX, y + h + 6);
+  ctx.fillText(`HDG ${String(Math.round(headingDeg)).padStart(3, '0')}°`, centerX, y + h + 6.5);
 }
 
 function drawAirspeedTape(ctx, height, plane) {
@@ -196,8 +182,8 @@ function drawAirspeedTape(ctx, height, plane) {
   const midY = y + h * 0.5;
   const pxPerKt = 2.6;
 
-  ctx.fillStyle = '#8ad6f5';
-  ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#9be2ff';
+  ctx.font = font(800, 11);
   ctx.textAlign = 'center';
   ctx.fillText('SPEED · KT', x + w * 0.5, y + 14);
 
@@ -207,65 +193,63 @@ function drawAirspeedTape(ctx, height, plane) {
   ctx.clip();
 
   const arcs = [
-    { min: 0, max: 58, color: '#ff4d57' },
-    { min: 58, max: 92, color: '#e9f6ff' },
-    { min: 92, max: 165, color: '#3ee69a' },
-    { min: 165, max: 220, color: '#ffb84d' },
+    [0, 58, '#ff4d57'],
+    [58, 92, '#e9f6ff'],
+    [92, 165, '#3ee69a'],
+    [165, 220, '#ffb84d'],
   ];
   for (let i = 0; i < arcs.length; i += 1) {
-    const yTop = midY - (arcs[i].max - knots) * pxPerKt;
-    const yBot = midY - (arcs[i].min - knots) * pxPerKt;
-    ctx.fillStyle = arcs[i].color;
+    const yTop = midY - (arcs[i][1] - knots) * pxPerKt;
+    const yBot = midY - (arcs[i][0] - knots) * pxPerKt;
+    ctx.fillStyle = arcs[i][2];
     ctx.fillRect(x + w - 10, yTop, 4, yBot - yTop);
   }
 
   const startKt = Math.max(0, Math.floor((knots - 48) / 10) * 10);
-  ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(700, 12);
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
 
   for (let k = startKt; k <= knots + 48; k += 10) {
     const sy = midY - (k - knots) * pxPerKt;
     const major = k % 20 === 0;
-    ctx.strokeStyle = major ? 'rgba(232, 249, 255, 0.88)' : 'rgba(148, 200, 224, 0.5)';
-    ctx.lineWidth = major ? 1.5 : 1;
+    ctx.strokeStyle = major ? 'rgba(238, 251, 255, 0.92)' : 'rgba(148, 200, 224, 0.5)';
+    ctx.lineWidth = major ? 1.6 : 1;
     ctx.beginPath();
     ctx.moveTo(x + w - 12, sy);
     ctx.lineTo(x + w - (major ? 22 : 18), sy);
     ctx.stroke();
-
     if (major) {
-      ctx.fillStyle = '#d4eefc';
-      ctx.fillText(String(k), x + w - 26, sy);
+      ctx.fillStyle = '#eaf8ff';
+      ctx.fillText(String(k), x + w - 25, sy);
     }
   }
   ctx.restore();
 
   const borderCol = plane.stalling ? '#ff4d57' : plane.overSpeedWarn ? '#ffb84d' : '#6de6ff';
-  ctx.fillStyle = 'rgba(6, 16, 28, 0.96)';
+  ctx.fillStyle = 'rgba(6, 16, 28, 0.97)';
   ctx.strokeStyle = borderCol;
-  ctx.lineWidth = 1.6;
-  roundRect(ctx, x - 2, midY - 16, w - 8, 32, 5);
+  ctx.lineWidth = 1.8;
+  roundRect(ctx, x - 2, midY - 17, w - 6, 34, 5);
   ctx.fill();
   ctx.stroke();
 
   ctx.fillStyle = plane.stalling ? '#ff737b' : '#ffffff';
-  ctx.font = '800 18px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(900, 19);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(Math.round(knots)), x + (w - 8) * 0.5 - 8, midY + 1);
-  ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = '#8ad6f5';
-  ctx.fillText('KT', x + w - 21, midY + 2);
+  ctx.fillText(String(Math.round(knots)), x + (w - 8) * 0.5 - 7, midY + 1);
+  ctx.font = font(800, 10.5);
+  ctx.fillStyle = '#9be2ff';
+  ctx.fillText('KT', x + w - 19, midY + 2);
 
   if (plane.stalling || plane.airbrake || plane.overSpeedWarn) {
     const label = plane.stalling ? 'STALL' : plane.overSpeedWarn ? 'OVERSPEED' : 'AIRBRAKE';
-    const bg = plane.stalling ? 'rgba(220, 42, 54, 0.9)' : 'rgba(230, 148, 36, 0.9)';
-    ctx.fillStyle = bg;
+    ctx.fillStyle = plane.stalling ? 'rgba(220, 42, 54, 0.92)' : 'rgba(230, 148, 36, 0.92)';
     roundRect(ctx, x, y + h + 8, w, 22, 5);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(800, 11);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, x + w * 0.5, y + h + 19);
@@ -285,8 +269,8 @@ function drawAltimeterTape(ctx, width, height, plane) {
   const midY = y + h * 0.5;
   const pxPerFt = 0.42;
 
-  ctx.fillStyle = '#8ad6f5';
-  ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#9be2ff';
+  ctx.font = font(800, 11);
   ctx.textAlign = 'center';
   ctx.fillText('ALTITUDE · FT', x + w * 0.5, y + 14);
 
@@ -296,60 +280,57 @@ function drawAltimeterTape(ctx, width, height, plane) {
   ctx.clip();
 
   const startFt = Math.max(0, Math.floor((altFt - 260) / 50) * 50);
-  ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(700, 12);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
 
   for (let ft = startFt; ft <= altFt + 260; ft += 50) {
     const sy = midY - (ft - altFt) * pxPerFt;
     const major = ft % 100 === 0;
-    ctx.strokeStyle = major ? 'rgba(232, 249, 255, 0.88)' : 'rgba(148, 200, 224, 0.5)';
-    ctx.lineWidth = major ? 1.5 : 1;
+    ctx.strokeStyle = major ? 'rgba(238, 251, 255, 0.92)' : 'rgba(148, 200, 224, 0.5)';
+    ctx.lineWidth = major ? 1.6 : 1;
     ctx.beginPath();
     ctx.moveTo(x + 8, sy);
     ctx.lineTo(x + (major ? 20 : 15), sy);
     ctx.stroke();
-
     if (major) {
-      ctx.fillStyle = '#d4eefc';
+      ctx.fillStyle = '#eaf8ff';
       ctx.fillText(String(ft), x + 24, sy);
     }
   }
   ctx.restore();
 
-  const borderCol = plane.terrainWarn ? '#ff4d57' : '#6de6ff';
-  ctx.fillStyle = 'rgba(6, 16, 28, 0.96)';
-  ctx.strokeStyle = borderCol;
-  ctx.lineWidth = 1.6;
-  roundRect(ctx, x + 8, midY - 16, w - 6, 32, 5);
+  ctx.fillStyle = 'rgba(6, 16, 28, 0.97)';
+  ctx.strokeStyle = plane.terrainWarn ? '#ff4d57' : '#6de6ff';
+  ctx.lineWidth = 1.8;
+  roundRect(ctx, x + 6, midY - 17, w - 4, 34, 5);
   ctx.fill();
   ctx.stroke();
 
   ctx.fillStyle = plane.terrainWarn ? '#ff7d82' : '#ffffff';
-  ctx.font = '800 17px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(900, 18);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(Math.round(altFt)), x + w * 0.5 - 4, midY + 1);
-  ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = '#8ad6f5';
+  ctx.font = font(800, 10.5);
+  ctx.fillStyle = '#9be2ff';
   ctx.fillText('FT', x + w - 12, midY + 2);
 
-  drawGlassPanel(ctx, x, y + h + 8, w, 40, 6);
-  ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+  drawGlassPanel(ctx, x, y + h + 8, w, 42, 6);
+  ctx.font = font(800, 11);
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#92cce8';
+  ctx.fillStyle = '#9be2ff';
   ctx.fillText('AGL', x + 8, y + h + 21);
   ctx.textAlign = 'right';
-  ctx.fillStyle = aglFt < 70 && !plane.onGround ? '#ffd166' : '#e8f9ff';
+  ctx.fillStyle = aglFt < 70 && !plane.onGround ? '#ffd166' : '#ffffff';
   ctx.fillText(`${Math.round(aglFt)} FT`, x + w - 8, y + h + 21);
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#92cce8';
-  ctx.fillText('VSI', x + 8, y + h + 37);
+  ctx.fillStyle = '#9be2ff';
+  ctx.fillText('VSI', x + 8, y + h + 38);
   ctx.textAlign = 'right';
-  ctx.fillStyle = fpm < -950 ? '#ff6d70' : '#a9f5cb';
-  const sign = fpm >= 0 ? '+' : '';
-  ctx.fillText(`${sign}${fpm}`, x + w - 8, y + h + 37);
+  ctx.fillStyle = fpm < -1150 ? '#ff6d70' : '#a9f5cb';
+  ctx.fillText(`${fpm >= 0 ? '+' : ''}${fpm}`, x + w - 8, y + h + 38);
 }
 
 function drawSystemsCluster(ctx, height, plane, world) {
@@ -364,7 +345,7 @@ function drawSystemsCluster(ctx, height, plane, world) {
   const thrW = 24;
   const thrH = 68;
   ctx.fillStyle = '#8ad6f5';
-  ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(700, 10);
   ctx.textAlign = 'center';
   ctx.fillText('THR', thrX + thrW * 0.5, y + 14);
 
@@ -385,67 +366,61 @@ function drawSystemsCluster(ctx, height, plane, world) {
   ctx.fillStyle = '#ffffff';
   roundRect(ctx, thrX - 3, knobY - 3, thrW + 6, 6, 2);
   ctx.fill();
-
   ctx.fillStyle = '#eefaff';
-  ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(800, 11);
   ctx.fillText(`${Math.round(plane.throttle * 100)}%`, thrX + thrW * 0.5, y + h - 8);
 
   const colX = x + 56;
   const barW = 148;
-
   const fuelPct = clamp(plane.fuel, 0, 100);
-  const fuelColor = fuelPct < 15 ? '#ff4d57' : fuelPct < 30 ? '#ffbc47' : '#40e8a4';
   ctx.textAlign = 'left';
   ctx.fillStyle = fuelPct < 20 ? '#ff7c82' : '#9dd6f2';
-  ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(700, 11);
   ctx.fillText('FUEL', colX, y + 22);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#ffffff';
   ctx.fillText(`${Math.round(fuelPct)}%`, colX + barW, y + 22);
-
   ctx.fillStyle = 'rgba(255,255,255,0.12)';
   roundRect(ctx, colX, y + 28, barW, 12, 4);
   ctx.fill();
-  ctx.fillStyle = fuelColor;
+  ctx.fillStyle = fuelPct < 15 ? '#ff4d57' : fuelPct < 30 ? '#ffbc47' : '#40e8a4';
   roundRect(ctx, colX, y + 28, barW * (fuelPct / 100), 12, 4);
   ctx.fill();
 
   const hullPct = clamp(plane.health, 0, 100);
-  const hullColor = hullPct < 35 ? '#ff4d57' : hullPct < 70 ? '#ffbc47' : '#58d4ff';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#9dd6f2';
   ctx.fillText('AIRFRAME', colX, y + 58);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#ffffff';
   ctx.fillText(`${Math.round(hullPct)}%`, colX + barW, y + 58);
-
   ctx.fillStyle = 'rgba(255,255,255,0.12)';
   roundRect(ctx, colX, y + 64, barW, 12, 4);
   ctx.fill();
-  ctx.fillStyle = hullColor;
+  ctx.fillStyle = hullPct < 35 ? '#ff4d57' : hullPct < 70 ? '#ffbc47' : '#58d4ff';
   roundRect(ctx, colX, y + 64, barW * (hullPct / 100), 12, 4);
   ctx.fill();
 
   ctx.textAlign = 'left';
-  ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(600, 10);
   ctx.fillStyle = '#9ac0d8';
   ctx.fillText(`BURN ${plane.fuelBurnRate.toFixed(1)}%/s · LAND <92 KT`, colX, y + 97);
 
   const windCx = x + w - 42;
   const windCy = y + 48;
-  const windR = 24;
   ctx.strokeStyle = 'rgba(130, 214, 245, 0.36)';
   ctx.lineWidth = 1.3;
   ctx.beginPath();
-  ctx.arc(windCx, windCy, windR, 0, Math.PI * 2);
+  ctx.arc(windCx, windCy, 24, 0, Math.PI * 2);
   ctx.stroke();
 
   const relWindAngle = Math.atan2(world.currentWindX, world.currentWindZ) - plane.yaw;
   ctx.save();
   ctx.translate(windCx, windCy);
   ctx.rotate(relWindAngle);
-  ctx.strokeStyle = world.mission.weather === 'storm' ? '#ffbc47' : '#7ae9ff';
-  ctx.fillStyle = world.mission.weather === 'storm' ? '#ffbc47' : '#7ae9ff';
+  const wc = world.mission.weather === 'storm' ? '#ffbc47' : '#7ae9ff';
+  ctx.strokeStyle = wc;
+  ctx.fillStyle = wc;
   ctx.lineWidth = 2.2;
   ctx.beginPath();
   ctx.moveTo(0, 12);
@@ -459,32 +434,29 @@ function drawSystemsCluster(ctx, height, plane, world) {
   ctx.fill();
   ctx.restore();
 
-  const windKt = Math.round(world.currentWindSpeed * MS_TO_KNOTS);
   ctx.textAlign = 'center';
   ctx.fillStyle = world.mission.weather === 'storm' ? '#ffd166' : '#cbeeff';
-  ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(`WIND`, windCx, y + 86);
+  ctx.font = font(700, 10);
+  ctx.fillText('WIND', windCx, y + 86);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(`${windKt} KT`, windCx, y + 100);
+  ctx.font = font(800, 11);
+  ctx.fillText(`${Math.round(world.currentWindSpeed * MS_TO_KNOTS)} KT`, windCx, y + 100);
 }
 
 function drawTacticalRadar(ctx, width, height, world, plane) {
   const r = 64;
   const cx = width - r - 20;
   const cy = height - r - 20;
-  const range = 1450;
-  const scale = (r - 8) / range;
+  const scale = (r - 8) / 1450;
 
   ctx.save();
-  ctx.fillStyle = 'rgba(7, 19, 32, 0.78)';
-  ctx.strokeStyle = 'rgba(116, 214, 248, 0.5)';
+  ctx.fillStyle = 'rgba(7, 19, 32, 0.8)';
+  ctx.strokeStyle = 'rgba(116, 214, 248, 0.55)';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-
   ctx.beginPath();
   ctx.arc(cx, cy, r - 2, 0, Math.PI * 2);
   ctx.clip();
@@ -501,13 +473,11 @@ function drawTacticalRadar(ctx, width, height, world, plane) {
 
   const cosY = Math.cos(plane.yaw);
   const sinY = Math.sin(plane.yaw);
-  function toRadar(wx, wz) {
+  const toRadar = (wx, wz) => {
     const dx = wx - plane.x;
     const dz = wz - plane.z;
-    const rx = dx * cosY - dz * sinY;
-    const rz = dx * sinY + dz * cosY;
-    return { x: cx + rx * scale, y: cy - rz * scale };
-  }
+    return { x: cx + (dx * cosY - dz * sinY) * scale, y: cy - (dx * sinY + dz * cosY) * scale };
+  };
 
   for (let i = 0; i < world.islands.length; i += 1) {
     const isl = world.islands[i];
@@ -518,14 +488,8 @@ function drawTacticalRadar(ctx, width, height, world, plane) {
     ctx.fill();
   }
 
-  const rwStart = toRadar(
-    world.runway.x - world.runway.sinH * 210,
-    world.runway.z - world.runway.cosH * 210,
-  );
-  const rwEnd = toRadar(
-    world.runway.x + world.runway.sinH * 210,
-    world.runway.z + world.runway.cosH * 210,
-  );
+  const rwStart = toRadar(world.runway.x - world.runway.sinH * 210, world.runway.z - world.runway.cosH * 210);
+  const rwEnd = toRadar(world.runway.x + world.runway.sinH * 210, world.runway.z + world.runway.cosH * 210);
   ctx.strokeStyle = '#58ff9a';
   ctx.lineWidth = 3.2;
   ctx.beginPath();
@@ -553,35 +517,32 @@ function drawTacticalRadar(ctx, width, height, world, plane) {
   ctx.lineTo(cx - 5, cy + 5);
   ctx.closePath();
   ctx.fill();
-
   ctx.restore();
 
   ctx.fillStyle = '#92d6f4';
-  ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(700, 10);
   ctx.textAlign = 'center';
   ctx.fillText('RADAR · RWY', cx, cy + r + 12);
 }
 
-function drawTopTelemetry(ctx, width, world, plane, progress, objective, campaignScore, muted, screen) {
+function drawTopTelemetry(ctx, width, world, plane, progress, objective, campaignScore, muted, screen, showApproachPills) {
   const lx = 18;
   const ly = 14;
-  const lw = 382;
-  const lh = 60;
-  drawGlassPanel(ctx, lx, ly, lw, lh, 8);
+  drawGlassPanel(ctx, lx, ly, 382, 60, 8);
 
   const m = world.mission;
   ctx.fillStyle = m.weather === 'storm' ? '#ffb75e' : '#ffd86b';
-  ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(800, 11);
   ctx.textAlign = 'left';
   ctx.fillText(`${m.code} · ${m.name}  —  ${m.subtitle.toUpperCase()}`, lx + 12, ly + 18);
 
   const isComplete = screen === SCREEN.COMPLETE || screen === SCREEN.LANDED;
   ctx.fillStyle = isComplete ? '#6ef5b0' : '#ffffff';
-  ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(700, 13);
   ctx.fillText(isComplete ? `Sortie complete · Secured on ${world.runway.name}` : objective.label, lx + 12, ly + 37);
 
   ctx.fillStyle = '#9edaf4';
-  ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+  ctx.font = font(600, 11);
   ctx.fillText(
     isComplete
       ? `Touchdown ${progress.landingTouchSpeedKt || 76} KT · Fuel remaining ${Math.round(plane.fuel)}%`
@@ -591,76 +552,114 @@ function drawTopTelemetry(ctx, width, world, plane, progress, objective, campaig
   );
 
   const rw = 310;
-  const rh = 60;
   const rx = width - rw - 18;
-  const ry = 14;
-  drawGlassPanel(ctx, rx, ry, rw, rh, 8);
+  drawGlassPanel(ctx, rx, ly, rw, 60, 8);
 
   const liveScore = isComplete ? campaignScore : campaignScore + progress.ringScore;
   ctx.textAlign = 'left';
   ctx.fillStyle = '#8ad6f5';
-  ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText('SCORE', rx + 14, ry + 18);
-  ctx.fillText('RINGS', rx + 114, ry + 18);
-  ctx.fillText('TIME', rx + 190, ry + 18);
+  ctx.font = font(700, 10);
+  ctx.fillText('SCORE', rx + 14, ly + 18);
+  ctx.fillText('RINGS', rx + 114, ly + 18);
+  ctx.fillText('TIME', rx + 190, ly + 18);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 17px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(liveScore.toLocaleString('en-US'), rx + 14, ry + 39);
+  ctx.font = font(800, 17);
+  ctx.fillText(liveScore.toLocaleString('en-US'), rx + 14, ly + 39);
   ctx.fillStyle = '#ffd86b';
-  ctx.fillText(`${progress.ringsCleared}/${progress.ringsTotal}`, rx + 114, ry + 39);
+  ctx.fillText(`${progress.ringsCleared}/${progress.ringsTotal}`, rx + 114, ly + 39);
   ctx.fillStyle = '#c8f2ff';
-  ctx.fillText(formatTime(progress.elapsed), rx + 190, ry + 39);
+  ctx.fillText(formatTime(progress.elapsed), rx + 190, ly + 39);
 
   ctx.fillStyle = '#8ab6ce';
-  ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(`[P] PAUSE · [R] RESTART · [M] ${muted ? 'MUTED' : 'SFX ON'}`, rx + 14, ry + 54);
+  ctx.font = font(600, 10);
+  ctx.fillText(`[P] PAUSE · [R] RESTART · [M] ${muted ? 'MUTED' : 'SFX ON'}`, rx + 14, ly + 54);
 
   if (!isComplete && plane.alertTimer > 0 && plane.alertText) {
-    const bw = Math.max(260, ctx.measureText(plane.alertText).width + 90);
+    ctx.font = font(800, 13);
+    const bw = Math.max(260, ctx.measureText(plane.alertText).width + 44);
     const bx = (width - bw) * 0.5;
-    const by = 92;
-    const isDanger = plane.alertText.includes('HARD') || plane.alertText.includes('FUEL') || plane.alertText.includes('SCRAPE');
-    drawGlassPanel(
-      ctx,
-      bx,
-      by,
-      bw,
-      30,
-      7,
-      isDanger ? 'rgba(255, 100, 96, 0.85)' : 'rgba(255, 218, 108, 0.82)',
-    );
+    const by = showApproachPills ? 162 : 92;
+    const isDanger = /HARD|FUEL|SCRAPE/.test(plane.alertText);
+    drawGlassPanel(ctx, bx, by, bw, 30, 7, isDanger ? 'rgba(255,100,96,0.88)' : 'rgba(255,218,108,0.86)');
     ctx.fillStyle = isDanger ? '#ff9d96' : '#ffe68e';
-    ctx.font = '800 13px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(plane.alertText, width * 0.5, by + 15);
   }
 }
 
-function drawLandingGrade(ctx, width, world, plane, progress) {
-  if (plane.alertTimer > 0) return;
-  const rw = world.runway;
-  const dist = Math.max(10, Math.hypot(plane.x - rw.thresholdPos.x, plane.z - rw.thresholdPos.z));
-  const glideDeg = (Math.atan2(Math.max(0, plane.y - rw.y), dist) * 180) / Math.PI;
-  const slope = glideDeg > 5.3 ? 'TOO HIGH' : glideDeg < 3.7 ? 'TOO LOW' : 'ON GLIDESLOPE';
+function drawLandingGrade(ctx, width, world, plane) {
+  const papi = getPapiStatus(world.runway, plane);
+  const papiText = `PAPI (${papi.redCount} red ${papi.whiteCount} white) ${papi.status}`;
+  ctx.font = font(900, 14.5);
+  const lampsW = 66;
+  const papiBw = Math.max(348, ctx.measureText(papiText).width + lampsW + 34);
+  const papiBx = (width - papiBw) * 0.5;
+  const papiBy = 86;
+  const onGlide = papi.status === 'ON GLIDE';
+
+  ctx.fillStyle = 'rgba(7, 17, 30, 0.9)';
+  ctx.strokeStyle = onGlide ? 'rgba(88, 240, 162, 0.95)' : 'rgba(255, 196, 76, 0.92)';
+  ctx.lineWidth = 2;
+  roundRect(ctx, papiBx, papiBy, papiBw, 34, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  // 4 live PAPI indicator dots inside pill (left-to-right ICAO order)
+  for (let i = 0; i < 4; i += 1) {
+    const isWhite = papi.lights[3 - i];
+    const lx = papiBx + 20 + i * 14;
+    const ly = papiBy + 17;
+    ctx.fillStyle = isWhite ? 'rgba(255,252,230,0.4)' : 'rgba(255,52,60,0.45)';
+    ctx.beginPath();
+    ctx.arc(lx, ly, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = isWhite ? '#ffffff' : '#ff3642';
+    ctx.beginPath();
+    ctx.arc(lx, ly, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = onGlide ? '#b8ffd8' : '#ffe59c';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(papiText, papiBx + lampsW + 10, papiBy + 17.5);
+
   const td = gradeTouchdownFPM(Math.max(0, -plane.vy));
+  const slope = onGlide ? 'ON GLIDESLOPE' : papi.status === 'HIGH' ? 'TOO HIGH' : 'TOO LOW';
   const pace = td.fpm <= 200 ? 'GREASED PACE' : td.fpm <= 400 ? 'FIRM PACE' : 'EASE THE SINK';
-  const text = `VS -${td.fpm} FPM · ${slope} · ${pace}`;
-  ctx.font = '800 13px "Segoe UI", system-ui, sans-serif';
-  const bw = Math.max(300, ctx.measureText(text).width + 90);
-  const bx = (width - bw) * 0.5;
-  const by = 92;
-  drawGlassPanel(ctx, bx, by, bw, 30, 7, td.fpm <= 400 ? 'rgba(88, 214, 141, 0.85)' : 'rgba(255, 176, 58, 0.85)');
-  ctx.fillStyle = td.fpm <= 400 ? '#b8f7d2' : '#ffe1a8';
+  const fpmText = `VS -${td.fpm} FPM · ${slope} · ${pace}`;
+  ctx.font = font(900, 13.5);
+  const fpmBw = Math.max(326, ctx.measureText(fpmText).width + 44);
+  const fpmBx = (width - fpmBw) * 0.5;
+  const fpmBy = 125;
+
+  ctx.fillStyle = 'rgba(7, 17, 30, 0.88)';
+  ctx.strokeStyle = td.fpm <= 400 ? 'rgba(88, 224, 152, 0.92)' : 'rgba(255, 184, 68, 0.9)';
+  ctx.lineWidth = 1.8;
+  roundRect(ctx, fpmBx, fpmBy, fpmBw, 31, 7);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = td.fpm <= 400 ? '#c4ffe0' : '#ffe4a8';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, width * 0.5, by + 15);
+  ctx.fillText(fpmText, width * 0.5, fpmBy + 16);
 }
 
 export function renderHud(ctx, width, height, state) {
   const { world, plane, progress, screen, campaignScore, muted } = state;
   const objective = getActiveObjective(world.mission, progress, world, plane);
+  const rw = world.runway;
+  const distToRw = Math.hypot(plane.x - rw.x, plane.z - rw.z);
+  const ringsLeft = progress.ringsTotal - progress.ringsCleared;
+  const showApproachPills =
+    screen === SCREEN.PLAYING &&
+    world.mission.requireLanding &&
+    !plane.onGround &&
+    plane.agl < 115 &&
+    (ringsLeft <= 0 || (ringsLeft === 1 && distToRw < 680));
 
   if (screen === SCREEN.PLAYING || screen === SCREEN.PAUSED) {
     drawAttitudeAndFpv(ctx, width, height, plane);
@@ -670,16 +669,8 @@ export function renderHud(ctx, width, height, state) {
   drawAltimeterTape(ctx, width, height, plane);
   drawSystemsCluster(ctx, height, plane, world);
   drawTacticalRadar(ctx, width, height, world, plane);
-  drawTopTelemetry(ctx, width, world, plane, progress, objective, campaignScore, muted, screen);
-  if (
-    screen === SCREEN.PLAYING &&
-    world.mission.requireLanding &&
-    progress.ringsCleared >= progress.ringsTotal &&
-    !plane.onGround &&
-    plane.agl < 90
-  ) {
-    drawLandingGrade(ctx, width, world, plane, progress);
-  }
+  drawTopTelemetry(ctx, width, world, plane, progress, objective, campaignScore, muted, screen, showApproachPills);
+  if (showApproachPills) drawLandingGrade(ctx, width, world, plane);
 }
 
 export function renderScreenOverlay(ctx, width, height, state) {
@@ -687,44 +678,44 @@ export function renderScreenOverlay(ctx, width, height, state) {
   const { screen, selectedMissionIndex, progress, breakdown, plane, world, campaignScore, invertPitch } = state;
 
   if (screen === SCREEN.TITLE) {
-    const px = 116;
+    const px = 112;
     const py = 92;
-    const pw = 330;
-    const ph = 500;
+    const pw = 302;
+    const ph = 496;
 
-    ctx.fillStyle = 'rgba(8, 19, 34, 0.84)';
-    ctx.strokeStyle = 'rgba(130, 216, 248, 0.55)';
+    ctx.fillStyle = 'rgba(8, 19, 34, 0.85)';
+    ctx.strokeStyle = 'rgba(130, 216, 248, 0.58)';
     ctx.lineWidth = 1.6;
     roundRect(ctx, px, py, pw, ph, 12);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#e85a40';
-    roundRect(ctx, px + 16, py + 15, 52, 4, 2);
+    roundRect(ctx, px + 14, py + 14, 48, 4, 2);
     ctx.fill();
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#ffd86b';
-    ctx.font = '800 10.5px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('KESTREL AIR SERVICE · ARCHIPELAGO DISPATCH', px + 16, py + 26);
+    ctx.font = font(800, 9.6);
+    ctx.fillText('KESTREL AIR SERVICE · ARCHIPELAGO DISPATCH', px + 14, py + 24);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 27px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(GAME_TITLE, px + 16, py + 43);
+    ctx.font = font(900, 25);
+    ctx.fillText(GAME_TITLE, px + 14, py + 41);
 
     ctx.fillStyle = '#7ee4ff';
-    ctx.font = '700 12.5px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`${GAME_SUBTITLE} · 5-SORTIE CAMPAIGN`, px + 16, py + 76);
+    ctx.font = font(700, 12);
+    ctx.fillText(`${GAME_SUBTITLE} · 5-SORTIE CAMPAIGN`, px + 14, py + 72);
 
     ctx.fillStyle = '#ffd86b';
-    ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('5 MISSIONS · FUEL & DAMAGE · PAPI + FPM GRADE', px + 16, py + 94);
-    ctx.fillText('COCKPIT / CHASE VIEWS · GRADED LANDINGS', px + 16, py + 108);
+    ctx.font = font(700, 9.4);
+    ctx.fillText('5 MISSIONS · FUEL & DAMAGE · PAPI + FPM GRADE', px + 14, py + 90);
+    ctx.fillText('COCKPIT / CHASE VIEWS · GRADED LANDINGS', px + 14, py + 104);
 
     ctx.fillStyle = '#9cc6de';
-    ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('SELECT SORTIE (KEYS 1–5 OR CLICK)', px + 16, py + 126);
+    ctx.font = font(700, 9.5);
+    ctx.fillText('SELECT SORTIE (KEYS 1–5 OR CLICK)', px + 14, py + 122);
 
     const cardTitles = [
       '1. RING RUN · Archipelago Slalom',
@@ -733,69 +724,58 @@ export function renderScreenOverlay(ctx, width, height, state) {
       '4. RIDGE RESCUE · Medic Pickup',
       '5. WILDFIRE SCOOP · Fire Drop',
     ];
+    const shortLines = [
+      '6 golden sky rings · clear morning · manage fuel',
+      '2 approach gates + runway flare landing (<92 KT)',
+      '5 storm rings · 22 KT crosswind · low fuel landing',
+      '3 ridge gates + short lighthouse strip landing',
+      '5 low scoop passes + fire drop + tight fuel land',
+    ];
     for (let i = 0; i < MISSIONS.length; i += 1) {
-      const by = py + 144 + i * 50;
+      const by = py + 140 + i * 49;
       const bh = 42;
-      const bw = pw - 32;
+      const bw = pw - 28;
       const selected = i === selectedMissionIndex;
 
-      ctx.fillStyle = selected ? 'rgba(42, 114, 158, 0.55)' : 'rgba(19, 38, 60, 0.72)';
+      ctx.fillStyle = selected ? 'rgba(42, 114, 158, 0.58)' : 'rgba(19, 38, 60, 0.74)';
       ctx.strokeStyle = selected ? '#ffd86b' : 'rgba(120, 186, 218, 0.3)';
       ctx.lineWidth = selected ? 1.8 : 1;
-      roundRect(ctx, px + 16, by, bw, bh, 7);
+      roundRect(ctx, px + 14, by, bw, bh, 7);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = selected ? '#ffd86b' : '#9ad8f2';
-      ctx.font = '800 11.5px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText(cardTitles[i], px + 25, by + 8);
-
+      ctx.font = font(800, 11);
+      ctx.fillText(cardTitles[i], px + 22, by + 7);
       ctx.fillStyle = '#d3e9f6';
-      ctx.font = '500 10.5px "Segoe UI", system-ui, sans-serif';
-      const shortLine =
-        i === 0
-          ? '6 golden sky rings · clear morning · manage fuel'
-          : i === 1
-            ? '2 approach gates + runway flare landing (<92 KT)'
-            : i === 2
-              ? '5 storm rings · 22 KT crosswind · low fuel landing'
-              : i === 3
-                ? '3 ridge gates + short lighthouse strip landing'
-                : '5 low scoop passes + fire drop + tight fuel land';
-      ctx.fillText(shortLine, px + 25, by + 26);
-
-      buttons.push({ id: `mission-${i}`, x: px + 16, y: by, w: bw, h: bh });
+      ctx.font = font(500, 9.8);
+      ctx.fillText(shortLines[i], px + 22, by + 24);
+      buttons.push({ id: `mission-${i}`, x: px + 14, y: by, w: bw, h: bh });
     }
 
-    const ctrlY = py + 396;
+    const ctrlY = py + 390;
     ctx.fillStyle = '#9cc6de';
-    ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('FLIGHT CONTROLS', px + 16, ctrlY);
-
+    ctx.font = font(700, 9.5);
+    ctx.fillText('FLIGHT CONTROLS', px + 14, ctrlY);
     ctx.fillStyle = '#e4f4fc';
-    ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('WASD / Arrows : Pitch & Bank · Mouse : Gentle Steer', px + 16, ctrlY + 14);
-    ctx.fillText('Shift / Ctrl : Throttle · Space : Airbrake · C : Cockpit', px + 16, ctrlY + 28);
+    ctx.font = font(600, 9.7);
+    ctx.fillText('WASD / Arrows : Pitch & Bank · Mouse : Gentle Steer', px + 14, ctrlY + 14);
+    ctx.fillText('Shift / Ctrl : Throttle · Space : Airbrake · C : Cockpit', px + 14, ctrlY + 27);
     ctx.fillStyle = '#9acae3';
-    ctx.fillText(
-      `P : Pause · R : Restart · I : Pitch ${invertPitch ? 'Inverted' : 'Normal'} · M : Audio`,
-      px + 16,
-      ctrlY + 42,
-    );
+    ctx.fillText(`P : Pause · R : Restart · I : Pitch ${invertPitch ? 'Inverted' : 'Normal'} · M : Audio`, px + 14, ctrlY + 40);
 
-    const btnX = px + 16;
-    const btnY = py + ph - 50;
-    const btnW = pw - 32;
-    const btnH = 38;
+    const btnX = px + 14;
+    const btnY = py + ph - 48;
+    const btnW = pw - 28;
+    const btnH = 36;
     const btnGrad = ctx.createLinearGradient(btnX, btnY, btnX + btnW, btnY);
     btnGrad.addColorStop(0, '#f0673a');
     btnGrad.addColorStop(1, '#f4a938');
     ctx.fillStyle = btnGrad;
     roundRect(ctx, btnX, btnY, btnW, btnH, 8);
     ctx.fill();
-
     ctx.fillStyle = '#111a26';
-    ctx.font = '900 13.5px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(900, 12.5);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('TAKE OFF — PRESS ENTER OR CLICK', btnX + btnW * 0.5, btnY + btnH * 0.5 + 1);
@@ -810,14 +790,13 @@ export function renderScreenOverlay(ctx, width, height, state) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#ffd86b';
-    ctx.font = '900 24px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(900, 24);
     ctx.fillText('FLIGHT PAUSED', width * 0.5, py + 24);
-
     ctx.fillStyle = '#d7effa';
-    ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(600, 13);
     ctx.fillText(`${world.mission.code} · ${world.mission.name}`, width * 0.5, py + 58);
     ctx.fillStyle = '#9ec6dc';
-    ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(600, 12);
     ctx.fillText('Press P to Resume · R to Restart · Enter for Menu', width * 0.5, py + 86);
 
     const bw = 146;
@@ -826,7 +805,7 @@ export function renderScreenOverlay(ctx, width, height, state) {
     roundRect(ctx, px + 26, py + ph - 58, bw, bh, 7);
     ctx.fill();
     ctx.fillStyle = '#091a28';
-    ctx.font = '800 13px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(800, 13);
     ctx.textBaseline = 'middle';
     ctx.fillText('RESUME (P)', px + 26 + bw * 0.5, py + ph - 39);
     buttons.push({ id: 'resume', x: px + 26, y: py + ph - 58, w: bw, h: bh });
@@ -853,26 +832,20 @@ export function renderScreenOverlay(ctx, width, height, state) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#ff6a64';
-    ctx.font = '900 26px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(900, 26);
     ctx.fillText('AIRCRAFT LOST — SORTIE FAILED', width * 0.5, py + 22);
-
     ctx.fillStyle = '#ffd59e';
-    ctx.font = '800 14px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(800, 14);
     ctx.fillText(plane.crashCause || 'CRITICAL AIRFRAME IMPACT', width * 0.5, py + 64);
-
     ctx.fillStyle = '#d3e4ef';
-    ctx.font = '600 12.5px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(600, 12.5);
     ctx.fillText(
       `Rings Cleared: ${progress.ringsCleared}/${progress.ringsTotal}   ·   Fuel Left: ${Math.round(plane.fuel)}%   ·   Time: ${formatTime(progress.elapsed)}`,
       width * 0.5,
       py + 104,
     );
     ctx.fillStyle = '#9bb8cc';
-    ctx.fillText(
-      'Tip: Keep approach speed under 92 KT with Ctrl + Space airbrake and wings level.',
-      width * 0.5,
-      py + 136,
-    );
+    ctx.fillText('Tip: Keep approach speed under 92 KT with Ctrl + Space airbrake and wings level.', width * 0.5, py + 136);
 
     const bw = 176;
     const bh = 40;
@@ -880,7 +853,7 @@ export function renderScreenOverlay(ctx, width, height, state) {
     roundRect(ctx, px + 30, py + ph - 62, bw, bh, 8);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 13px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(800, 13);
     ctx.textBaseline = 'middle';
     ctx.fillText('RETRY MISSION (R)', px + 30 + bw * 0.5, py + ph - 42);
     buttons.push({ id: 'restart', x: px + 30, y: py + ph - 62, w: bw, h: bh });
@@ -911,15 +884,14 @@ export function renderScreenOverlay(ctx, width, height, state) {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#62f2aa';
-    ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(800, 11);
     ctx.fillText(
       isLast ? 'ALL 5 SORTIES DELIVERED · ARCHIPELAGO RUN COMPLETE' : `${world.mission.code} COMPLETE · LOGBOOK VERIFIED`,
       px + 24,
       py + 18,
     );
-
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 24px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(900, 24);
     ctx.fillText(`${world.mission.name} CLEARED`, px + 24, py + 36);
 
     const grade = breakdown ? breakdown.grade : 'A';
@@ -927,7 +899,7 @@ export function renderScreenOverlay(ctx, width, height, state) {
     roundRect(ctx, px + pw - 72, py + 18, 48, 48, 10);
     ctx.fill();
     ctx.fillStyle = '#091826';
-    ctx.font = '900 26px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(900, 26);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(grade, px + pw - 48, py + 43);
@@ -955,15 +927,13 @@ export function renderScreenOverlay(ctx, width, height, state) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
       roundRect(ctx, px + 22, ry, pw - 44, 28, 5);
       ctx.fill();
-
       ctx.textAlign = 'left';
       ctx.fillStyle = '#d8eef9';
-      ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+      ctx.font = font(600, 12);
       ctx.fillText(rows[i][0], px + 34, ry + 14);
-
       ctx.textAlign = 'right';
       ctx.fillStyle = rows[i][2];
-      ctx.font = '800 13px "Segoe UI", system-ui, sans-serif';
+      ctx.font = font(800, 13);
       ctx.fillText(rows[i][1], px + pw - 34, ry + 14);
       ry += 33;
     }
@@ -976,12 +946,11 @@ export function renderScreenOverlay(ctx, width, height, state) {
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#92d6f4';
-    ctx.font = '800 12.5px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(800, 12.5);
     ctx.fillText('SORTIE TOTAL  /  CAMPAIGN TOTAL', px + 26, ry + 22);
-
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffd86b';
-    ctx.font = '900 17px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(900, 17);
     ctx.fillText(
       `${(breakdown?.totalScore ?? 0).toLocaleString('en-US')}  /  ${campaignScore.toLocaleString('en-US')}`,
       px + pw - 26,
@@ -997,7 +966,7 @@ export function renderScreenOverlay(ctx, width, height, state) {
     roundRect(ctx, px + 24, py + ph - 52, bw, bh, 8);
     ctx.fill();
     ctx.fillStyle = '#081826';
-    ctx.font = '900 12.5px "Segoe UI", system-ui, sans-serif';
+    ctx.font = font(900, 12.5);
     ctx.textAlign = 'center';
     ctx.fillText(isLast ? 'PLAY CAMPAIGN AGAIN (ENTER)' : 'NEXT MISSION (ENTER)', px + 24 + bw * 0.5, py + ph - 33);
     buttons.push({ id: 'next', x: px + 24, y: py + ph - 52, w: bw, h: bh });

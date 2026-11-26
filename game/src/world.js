@@ -1,13 +1,5 @@
-
-import { WORLD } from './config.js';
+import { normAngle, WORLD } from './config.js';
 import { createRng } from './random.js';
-
-function normalizeAngle(rad) {
-  let a = rad;
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
-}
 
 function buildIsland(rng, cx, cz, radius, maxHeight, options = {}) {
   const sectors = options.sectors || 14;
@@ -236,13 +228,19 @@ function buildRunway(cx, cz, heading, name) {
     });
   }
 
-  const papiLights = [];
-  for (let i = 0; i < 4; i += 1) {
-    papiLights.push({
-      pos: toWorld(-halfW - 14 - i * 5.2, -halfL + 52, 1.3),
-      thresholdAngleDeg: 3.1 + i * 0.75,
-    });
-  }
+  const papiAlong = -halfL + 48;
+  const papiAngles = [6.9, 5.8, 4.4, 3.4];
+  const papiLights = papiAngles.map((thresholdAngleDeg, i) => ({
+    pos: toWorld(-halfW - 14 - i * 9.5, papiAlong, 2.6),
+    thresholdAngleDeg,
+  }));
+  const papiHousing = [
+    toWorld(-halfW - 9, papiAlong - 4.5, 0.45),
+    toWorld(-halfW - 48, papiAlong - 4.5, 0.45),
+    toWorld(-halfW - 48, papiAlong + 4.5, 0.45),
+    toWorld(-halfW - 9, papiAlong + 4.5, 0.45),
+  ];
+  const papiAimPos = toWorld(0, -halfL + 135, 0);
 
   const structures = [
     {
@@ -285,6 +283,8 @@ function buildRunway(cx, cz, heading, name) {
     length: WORLD.runwayLength,
     width: WORLD.runwayWidth,
     thresholdPos: toWorld(0, -halfL + 26, 0),
+    papiAimPos,
+    papiHousing,
     corners,
     shoulderCorners,
     dashes,
@@ -297,11 +297,17 @@ function buildRunway(cx, cz, heading, name) {
 }
 
 function buildMissionCourse(mission, rng) {
-  const rings = [];
   let runwayCenter = { x: 40, z: 640 };
+  let waypoints;
+  let rBonus = 0;
+  let jx = 0;
+  let jy = 0;
+  let jz = 0;
+  let phaseStep = 0.85;
 
   if (mission.id === 'ring-run') {
-    const waypoints = [
+    runwayCenter = { x: -125, z: 490 };
+    waypoints = [
       { x: 18, y: 102, z: 135, yaw: 0.08 },
       { x: 145, y: 92, z: 455, yaw: 0.42 },
       { x: 385, y: 112, z: 755, yaw: 0.78 },
@@ -309,106 +315,77 @@ function buildMissionCourse(mission, rng) {
       { x: 235, y: 96, z: 1390, yaw: -0.95 },
       { x: -115, y: 88, z: 1230, yaw: -1.42 },
     ];
-    runwayCenter = { x: -125, z: 490 };
-    for (let i = 0; i < waypoints.length; i += 1) {
-      const wp = waypoints[i];
-      rings.push({
-        id: i + 1,
-        x: wp.x + rng.range(-12, 12),
-        y: wp.y + rng.range(-5, 5),
-        z: wp.z + rng.range(-10, 10),
-        yaw: wp.yaw,
-        radius: WORLD.ringRadius,
-        cleared: false,
-        pulsePhase: i * 0.9,
-      });
-    }
+    jx = 12;
+    jy = 5;
+    jz = 10;
+    phaseStep = 0.9;
   } else if (mission.id === 'island-hop') {
     runwayCenter = { x: 0, z: 760 };
-    const waypoints = [
+    waypoints = [
       { x: -16, y: 112, z: 45, yaw: 0.05 },
       { x: 0, y: 58, z: 345, yaw: 0.0 },
     ];
-    for (let i = 0; i < waypoints.length; i += 1) {
-      const wp = waypoints[i];
-      rings.push({
-        id: i + 1,
-        x: wp.x,
-        y: wp.y,
-        z: wp.z,
-        yaw: wp.yaw,
-        radius: WORLD.ringRadius + 2,
-        cleared: false,
-        pulsePhase: i * 1.1,
-      });
-    }
+    rBonus = 2;
+    phaseStep = 1.1;
   } else if (mission.id === 'ridge-rescue') {
     runwayCenter = { x: -40, z: 820 };
-    const waypoints = [
+    waypoints = [
       { x: -52, y: 128, z: -40, yaw: 0.1 },
       { x: -95, y: 92, z: 330, yaw: -0.3 },
       { x: -42, y: 48, z: 600, yaw: 0.05 },
     ];
-    for (let i = 0; i < waypoints.length; i += 1) {
-      const wp = waypoints[i];
-      rings.push({
-        id: i + 1,
-        x: wp.x,
-        y: wp.y,
-        z: wp.z,
-        yaw: wp.yaw,
-        radius: WORLD.ringRadius + 2,
-        cleared: false,
-        pulsePhase: i * 1.1,
-      });
-    }
+    rBonus = 2;
+    phaseStep = 1.1;
   } else if (mission.id === 'wildfire-scoop') {
     runwayCenter = { x: 55, z: 1140 };
-    const waypoints = [
+    waypoints = [
       { x: -30, y: 62, z: 30, yaw: 0.2 },
       { x: 90, y: 58, z: 300, yaw: 0.4 },
       { x: 170, y: 64, z: 560, yaw: -0.3 },
       { x: 120, y: 70, z: 800, yaw: -0.15 },
       { x: 58, y: 52, z: 940, yaw: 0.04 },
     ];
-    for (let i = 0; i < waypoints.length; i += 1) {
-      const wp = waypoints[i];
-      rings.push({
-        id: i + 1,
-        x: wp.x + rng.range(-6, 6),
-        y: wp.y,
-        z: wp.z,
-        yaw: wp.yaw,
-        radius: WORLD.ringRadius + 1,
-        cleared: false,
-        pulsePhase: i * 0.85,
-      });
-    }
+    rBonus = 1;
+    jx = 6;
   } else {
     runwayCenter = { x: 55, z: 1140 };
-    const waypoints = [
-      { x: -20, y: 118, z: 20, yaw: 0.16 },
-      { x: 110, y: 98, z: 330, yaw: 0.34 },
-      { x: 195, y: 84, z: 620, yaw: -0.22 },
-      { x: 112, y: 66, z: 815, yaw: -0.18 },
-      { x: 58, y: 46, z: 910, yaw: 0.04 },
+    waypoints = [
+      { x: -20, y: 112, z: 20, yaw: 0.16 },
+      { x: 110, y: 88, z: 260, yaw: 0.34 },
+      { x: 185, y: 58, z: 460, yaw: -0.22 },
+      { x: 102, y: 39, z: 645, yaw: -0.18 },
+      { x: 54, y: 31, z: 825, yaw: 0.04 },
     ];
-    for (let i = 0; i < waypoints.length; i += 1) {
-      const wp = waypoints[i];
-      rings.push({
-        id: i + 1,
-        x: wp.x + rng.range(-6, 6),
-        y: wp.y,
-        z: wp.z,
-        yaw: wp.yaw,
-        radius: WORLD.ringRadius + 1,
-        cleared: false,
-        pulsePhase: i * 0.85,
-      });
-    }
+    rBonus = 1;
+    jx = 6;
   }
 
+  const rings = waypoints.map((wp, i) => ({
+    id: i + 1,
+    x: wp.x + (jx ? rng.range(-jx, jx) : 0),
+    y: wp.y + (jy ? rng.range(-jy, jy) : 0),
+    z: wp.z + (jz ? rng.range(-jz, jz) : 0),
+    yaw: wp.yaw,
+    radius: WORLD.ringRadius + rBonus,
+    cleared: false,
+    pulsePhase: i * phaseStep,
+  }));
   return { rings, runwayCenter };
+}
+
+export function getPapiStatus(runway, plane) {
+  const aim = runway.papiAimPos || runway.thresholdPos;
+  const dist = Math.max(12, Math.hypot(plane.x - aim.x, plane.z - aim.z));
+  const glideAngleDeg = (Math.atan2(Math.max(0, plane.y - runway.y), dist) * 180) / Math.PI;
+  let whiteCount = 0;
+  const lights = runway.papiLights.map((pl) => {
+    const isWhite = glideAngleDeg >= pl.thresholdAngleDeg;
+    if (isWhite) whiteCount += 1;
+    return isWhite;
+  });
+  const redCount = runway.papiLights.length - whiteCount;
+  const status = whiteCount === 2 ? 'ON GLIDE' : whiteCount > 2 ? 'HIGH' : 'LOW';
+  return { lights, whiteCount, redCount, glideAngleDeg, status };
 }
 
 export function createWorld(mission, seed = 1) {
@@ -605,7 +582,7 @@ export function stepWorld(world, dt) {
     Math.sin(world.time * 1.9 + world.windGustPhase * 1.7) * m.gustStrength * 0.45;
   const dirShift = Math.sin(world.time * 0.42 + world.windGustPhase) * 0.18;
   const speed = Math.max(0, m.windSpeed + gust);
-  const dir = normalizeAngle(m.windDir + dirShift);
+  const dir = normAngle(m.windDir + dirShift);
   world.currentWindSpeed = speed;
   world.currentWindX = Math.sin(dir) * speed;
   world.currentWindZ = Math.cos(dir) * speed;
@@ -624,7 +601,7 @@ export function stepWorld(world, dt) {
     const b = world.boats[i];
     b.x += Math.sin(b.heading) * b.speed * dt;
     b.z += Math.cos(b.heading) * b.speed * dt;
-    if (Math.hypot(b.x, b.z - 600) > 1500) b.heading = normalizeAngle(b.heading + Math.PI);
+    if (Math.hypot(b.x, b.z - 600) > 1500) b.heading = normAngle(b.heading + Math.PI);
   }
 
   for (let i = world.particles.length - 1; i >= 0; i -= 1) {

@@ -177,7 +177,6 @@ export function createAudio() {
   return {
     ensureStarted,
     toggleMute,
-    isMuted: () => muted,
     updateFlightSound,
     playRingChime,
     playTouchdownChirp,

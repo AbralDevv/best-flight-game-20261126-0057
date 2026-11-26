@@ -1,29 +1,11 @@
+import { CAMERA, clamp, font, normAngle, WEATHER_PALETTES } from './config.js';
+import { getPapiStatus, getTerrainHeight } from './world.js';
 
-import { CAMERA, FLIGHT, WEATHER_PALETTES } from './config.js';
-import { getTerrainHeight } from './world.js';
-
-function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
-}
-
-function normalizeAngle(rad) {
-  let a = rad;
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
-}
-
-function lerp(a, b, t) {
-  return a + (b - a) * t;
-}
-
-function mixRgb(c1, c2, t) {
+const lerp = (a, b, t) => a + (b - a) * t;
+const mixRgb = (c1, c2, t) => {
   const k = clamp(t, 0, 1);
-  const r = Math.round(lerp(c1[0], c2[0], k));
-  const g = Math.round(lerp(c1[1], c2[1], k));
-  const b = Math.round(lerp(c1[2], c2[2], k));
-  return `rgb(${r},${g},${b})`;
-}
+  return `rgb(${Math.round(lerp(c1[0], c2[0], k))},${Math.round(lerp(c1[1], c2[1], k))},${Math.round(lerp(c1[2], c2[2], k))})`;
+};
 
 export function createCameraState(plane) {
   return {
@@ -39,16 +21,19 @@ export function createCameraState(plane) {
 }
 
 export function updateCamera(cam, plane, world, dt, snap = false) {
-  const targetYaw = plane.yaw;
-  const targetPitch = cam.cockpit
-    ? plane.pitch * 0.85
-    : plane.landedStopped
-      ? -0.02
-      : plane.onGround
-        ? -0.08
-        : clamp(plane.pitch * CAMERA.horizonPitchRatio - 0.075, -0.45, 0.34);
+  const orbitYaw = normAngle(plane.yaw + (cam.yawOffset ?? (plane.landedStopped ? 0.42 : 0)));
+  const targetYaw = normAngle(orbitYaw + (cam.panYaw || 0));
+  const targetPitch = cam.pitchOverride ?? (
+    cam.cockpit
+      ? clamp(plane.pitch * 0.72 - 0.11, -0.34, 0.25)
+      : plane.landedStopped
+        ? -0.035
+        : plane.onGround
+          ? -0.08
+          : clamp(plane.pitch * CAMERA.horizonPitchRatio - 0.075, -0.45, 0.34)
+  );
   const targetRoll = cam.cockpit
-    ? plane.roll * 0.45
+    ? plane.roll * 0.38
     : plane.onGround
       ? 0
       : plane.roll * CAMERA.horizonRollRatio;
@@ -58,28 +43,30 @@ export function updateCamera(cam, plane, world, dt, snap = false) {
     cam.pitch = targetPitch;
     cam.roll = targetRoll;
   } else {
-    const yawDiff = normalizeAngle(targetYaw - cam.yaw);
-    cam.yaw = normalizeAngle(cam.yaw + yawDiff * Math.min(1, CAMERA.yawLag * dt));
+    const yawDiff = normAngle(targetYaw - cam.yaw);
+    cam.yaw = normAngle(cam.yaw + yawDiff * Math.min(1, CAMERA.yawLag * dt));
     cam.pitch += (targetPitch - cam.pitch) * Math.min(1, CAMERA.pitchLag * dt);
     cam.roll += (targetRoll - cam.roll) * Math.min(1, CAMERA.rollLag * dt);
   }
 
   const speedPull = clamp((plane.speed - 45) * 0.08, -2.5, 4.5);
-  const dist = cam.cockpit ? -2.4 : plane.landedStopped ? 21.5 : CAMERA.followDist + speedPull;
-  const height = cam.cockpit
-    ? 1.3
-    : plane.landedStopped
-      ? 5.9
-      : plane.onGround
-        ? 5.6
-        : CAMERA.followHeight + clamp(-plane.pitch * 3.5, -1.6, 2.2);
+  const dist = cam.distOverride ?? (cam.cockpit ? -2.4 : plane.landedStopped ? 16.4 : CAMERA.followDist + speedPull);
+  const height = cam.heightOverride ?? (
+    cam.cockpit
+      ? 1.35
+      : plane.landedStopped
+        ? 4.7
+        : plane.onGround
+          ? 5.6
+          : CAMERA.followHeight + clamp(-plane.pitch * 3.5, -1.6, 2.2)
+  );
 
-  const sinY = Math.sin(cam.yaw);
-  const cosY = Math.cos(cam.yaw);
+  const sinY = Math.sin(orbitYaw);
+  const cosY = Math.cos(orbitYaw);
   const desiredX = plane.x - sinY * dist;
   const desiredZ = plane.z - cosY * dist;
   const terrainAtCam = getTerrainHeight(world, desiredX, desiredZ);
-  const desiredY = Math.max(terrainAtCam + 3.2, plane.y + height);
+  const desiredY = Math.max(terrainAtCam + 3.0, plane.y + height);
 
   if (snap) {
     cam.x = desiredX;
@@ -247,9 +234,12 @@ function drawSkyAndOcean(ctx, t, world, palette) {
   ctx.translate(t.cx, t.cy);
   ctx.rotate(-t.roll);
 
-  const skyGrad = ctx.createLinearGradient(0, horizonLocalY - diag * 0.58, 0, horizonLocalY);
+  const isStormSky = world.mission.weather === 'storm';
+  const skySpan = isStormSky ? t.height * 0.42 : diag * 0.58;
+  const skyGrad = ctx.createLinearGradient(0, horizonLocalY - skySpan, 0, horizonLocalY);
   skyGrad.addColorStop(0, palette.skyTop);
-  skyGrad.addColorStop(0.58, palette.skyMid);
+  skyGrad.addColorStop(isStormSky ? 0.46 : 0.58, palette.skyMid);
+  if (isStormSky) skyGrad.addColorStop(0.78, '#eda65a');
   skyGrad.addColorStop(1, palette.skyHorizon);
   ctx.fillStyle = skyGrad;
   ctx.fillRect(-diag, -diag, diag * 2, horizonLocalY + diag + 2);
@@ -386,13 +376,13 @@ function facetColor(facet, dist, palette, isStorm) {
 
   let base;
   if (facet.kind === 'beach') {
-    base = isStorm ? [188, 162, 126] : [244, 222, 166];
+    base = isStorm ? [236, 208, 156] : [244, 222, 166];
   } else if (facet.kind === 'grass') {
-    base = isStorm ? [56, 98, 72] : [84, 172, 92];
+    base = isStorm ? [78, 152, 98] : [84, 172, 92];
   } else if (facet.kind === 'highland') {
-    base = isStorm ? [46, 82, 64] : [64, 146, 78];
+    base = isStorm ? [62, 128, 88] : [64, 146, 78];
   } else {
-    base = isStorm ? [76, 88, 92] : [102, 138, 108];
+    base = isStorm ? [108, 128, 138] : [102, 138, 108];
   }
 
   const lit = [
@@ -401,8 +391,8 @@ function facetColor(facet, dist, palette, isStorm) {
     clamp(base[2] * light, 0, 255),
   ];
 
-  const fogTarget = isStorm ? [134, 112, 104] : [184, 222, 240];
-  const fogT = clamp((dist - 750) / 2500, 0, 0.65);
+  const fogTarget = isStorm ? [204, 180, 152] : [184, 222, 240];
+  const fogT = clamp((dist - 750) / 2500, 0, 0.58);
   return mixRgb(lit, fogTarget, fogT);
 }
 
@@ -413,7 +403,7 @@ function drawIsland(ctx, t, island, world, palette) {
 
   const lagoonProj = projectPolygon(t, island.lagoonRing);
   if (lagoonProj) {
-    const lagoonColor = isStorm ? 'rgba(34, 106, 118, 0.72)' : 'rgba(56, 198, 206, 0.76)';
+    const lagoonColor = isStorm ? 'rgba(54, 182, 194, 0.8)' : 'rgba(56, 198, 206, 0.76)';
     drawProjectedPoly(ctx, lagoonProj, lagoonColor);
   }
 
@@ -423,7 +413,7 @@ function drawIsland(ctx, t, island, world, palette) {
     drawProjectedPoly(
       ctx,
       beachBaseProj,
-      isStorm ? '#b89f78' : '#edd59c',
+      isStorm ? '#e2c188' : '#edd59c',
       `rgba(242, 253, 255, ${surfPulse.toFixed(2)})`,
       clamp(2.6 * (650 / Math.max(200, distToCam)), 1, 3.8),
     );
@@ -467,12 +457,12 @@ function drawIsland(ctx, t, island, world, palette) {
       ctx.lineTo(top.sx, top.sy);
       ctx.stroke();
 
-      ctx.fillStyle = isStorm ? '#244b39' : '#2d7a47';
+      ctx.fillStyle = isStorm ? '#2e704c' : '#2d7a47';
       ctx.beginPath();
       ctx.arc(top.sx, top.sy + crownR * 0.14, crownR, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = isStorm ? '#3c6e4e' : '#53b35e';
+      ctx.fillStyle = isStorm ? '#5cb06e' : '#53b35e';
       ctx.beginPath();
       ctx.arc(top.sx - crownR * 0.16, top.sy - crownR * 0.16, crownR * 0.78, 0, Math.PI * 2);
       ctx.fill();
@@ -565,25 +555,31 @@ function drawRunwayAndStructures(ctx, t, world, plane) {
   }
   ctx.globalAlpha = 1;
 
-  const distToThresh = Math.max(
-    10,
-    Math.hypot(plane.x - rw.thresholdPos.x, plane.z - rw.thresholdPos.z),
-  );
-  const glideAngleDeg = (Math.atan2(Math.max(0, plane.y - rw.y), distToThresh) * 180) / Math.PI;
+  const papiBar = rw.papiHousing && projectPolygon(t, rw.papiHousing);
+  if (papiBar) drawProjectedPoly(ctx, papiBar, '#0d1620', '#5a7691', 1.4);
+
+  const papi = getPapiStatus(rw, plane);
   for (let i = 0; i < rw.papiLights.length; i += 1) {
     const pl = rw.papiLights[i];
     const p = projectPoint(t, pl.pos.x, pl.pos.y, pl.pos.z);
-    if (!p || p.z > 1900) continue;
-    const isHigh = glideAngleDeg >= pl.thresholdAngleDeg;
-    const color = isHigh ? '#ffffff' : '#ff3d47';
-    const r = clamp(2.1 * p.scale * 0.52, 2.2, 7.5);
-    ctx.fillStyle = color;
+    if (!p || p.z > 2100) continue;
+    const isWhite = papi.lights[i];
+    const r = clamp(3.6 * p.scale * 0.65, 3.8, 11.5);
+    ctx.fillStyle = isWhite ? 'rgba(255,252,232,0.44)' : 'rgba(255,46,56,0.52)';
+    ctx.beginPath();
+    ctx.arc(p.sx, p.sy, r * 3.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0c141e';
+    ctx.beginPath();
+    ctx.arc(p.sx, p.sy, r + 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = isWhite ? '#ffffff' : '#ff3240';
     ctx.beginPath();
     ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = isHigh ? 'rgba(255,255,255,0.28)' : 'rgba(255,61,71,0.34)';
+    ctx.fillStyle = isWhite ? '#fffbe6' : '#ffd2d6';
     ctx.beginPath();
-    ctx.arc(p.sx, p.sy, r * 2.6, 0, Math.PI * 2);
+    ctx.arc(p.sx, p.sy, r * 0.42, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -792,20 +788,24 @@ function drawTargetRings(ctx, t, world, plane) {
 
       const distMeters = Math.round(Math.hypot(ring.x - plane.x, ring.y - plane.y, ring.z - plane.z));
       const topPt = projectPoint(t, ring.x, ring.y + ring.radius + 7, ring.z);
-      if (topPt && topPt.sy > 74 && topPt.sy < t.height - 80) {
+      const botPt = projectPoint(t, ring.x, ring.y - ring.radius - 7, ring.z);
+      const placeBelow = topPt && topPt.sy < 178 && botPt && botPt.sy < t.height - 150;
+      const anchorPt = placeBelow ? botPt : topPt;
+      if (anchorPt && anchorPt.sy > 74 && anchorPt.sy < t.height - 80) {
         const tag = `RING ${ring.id} · ${distMeters}m`;
-        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.font = font(800, 12.5);
         const tw = ctx.measureText(tag).width + 16;
-        ctx.fillStyle = 'rgba(11, 22, 36, 0.78)';
-        ctx.strokeStyle = 'rgba(255, 216, 102, 0.9)';
+        const tagY = placeBelow ? anchorPt.sy + 14 : anchorPt.sy - 14;
+        ctx.fillStyle = 'rgba(11, 22, 36, 0.84)';
+        ctx.strokeStyle = 'rgba(255, 216, 102, 0.92)';
         ctx.lineWidth = 1.2;
-        roundRect(ctx, topPt.sx - tw * 0.5, topPt.sy - 24, tw, 20, 5);
+        roundRect(ctx, anchorPt.sx - tw * 0.5, tagY - 10, tw, 20, 5);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#ffe58f';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(tag, topPt.sx, topPt.sy - 14);
+        ctx.fillText(tag, anchorPt.sx, tagY);
       }
     } else {
       ctx.strokeStyle = 'rgba(118, 224, 255, 0.45)';
@@ -827,8 +827,8 @@ function drawTrailsAndParticles(ctx, t, world, plane) {
       const b = projectPoint(t, trail[i].x, trail[i].y, trail[i].z);
       if (!a || !b) continue;
       const frac = i / trail.length;
-      ctx.strokeStyle = `rgba(245, 252, 255, ${(frac * trail[i].alpha * 0.48).toFixed(3)})`;
-      ctx.lineWidth = Math.max(1, frac * 3.6);
+      ctx.strokeStyle = `rgba(248, 253, 255, ${(frac * trail[i].alpha * 0.78).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.4, frac * 4.8);
       ctx.beginPath();
       ctx.moveTo(a.sx, a.sy);
       ctx.lineTo(b.sx, b.sy);
@@ -961,30 +961,13 @@ function drawAircraft(ctx, t, plane, world) {
 
   const ailDeflect = plane.aileronInput * 0.42;
   const flapDrop = plane.airbrake ? -0.42 : 0;
-  addQuad(
-    [-5.7, wingY + 0.17, -0.82],
-    [-2.4, wingY + 0.08, -1.04],
-    [-2.4, wingY + 0.08 + ailDeflect + flapDrop, -1.58],
-    [-5.7, wingY + 0.17 + ailDeflect + flapDrop, -1.36],
-    plane.airbrake ? '#ff9f40' : coralDark,
-  );
-  addQuad(
-    [2.4, wingY + 0.08, -1.04],
-    [5.7, wingY + 0.17, -0.82],
-    [5.7, wingY + 0.17 - ailDeflect + flapDrop, -1.36],
-    [2.4, wingY + 0.08 - ailDeflect + flapDrop, -1.58],
-    plane.airbrake ? '#ff9f40' : coralDark,
-  );
+  const ailCol = plane.airbrake ? '#ff9f40' : coralDark;
+  addQuad([-5.7, wingY + 0.17, -0.82], [-2.4, wingY + 0.08, -1.04], [-2.4, wingY + 0.08 + ailDeflect + flapDrop, -1.58], [-5.7, wingY + 0.17 + ailDeflect + flapDrop, -1.36], ailCol);
+  addQuad([2.4, wingY + 0.08, -1.04], [5.7, wingY + 0.17, -0.82], [5.7, wingY + 0.17 - ailDeflect + flapDrop, -1.36], [2.4, wingY + 0.08 - ailDeflect + flapDrop, -1.58], ailCol);
 
   const elevDeflect = -plane.elevatorInput * 0.36;
   addQuad([-2.95, 0.56, -5.25], [2.95, 0.56, -5.25], [2.7, 0.56, -6.28], [-2.7, 0.56, -6.28], ivoryTop);
-  addQuad(
-    [-2.65, 0.56, -6.28],
-    [2.65, 0.56, -6.28],
-    [2.45, 0.56 + elevDeflect, -6.82],
-    [-2.45, 0.56 + elevDeflect, -6.82],
-    coralBright,
-  );
+  addQuad([-2.65, 0.56, -6.28], [2.65, 0.56, -6.28], [2.45, 0.56 + elevDeflect, -6.82], [-2.45, 0.56 + elevDeflect, -6.82], coralBright);
 
   addQuad([-0.14, 0.42, -4.4], [-0.08, 0.38, -6.35], [-0.03, 2.75, -6.55], [-0.04, 2.58, -5.45], coralDark, '#223348', 1.0);
   addQuad([0.14, 0.42, -4.4], [0.08, 0.38, -6.35], [0.03, 2.75, -6.55], [0.04, 2.58, -5.45], coralBright, '#223348', 1.0);
@@ -999,32 +982,22 @@ function drawAircraft(ctx, t, plane, world) {
     propDiscVerts.push(toWorld(Math.cos(a) * 1.85, 0.08 + Math.sin(a) * 1.85, 4.62));
   }
   const propDiscProj = projectPolygon(t, propDiscVerts, 1.0);
-  if (propDiscProj) {
-    polys.push({
-      proj: propDiscProj,
-      fill: 'rgba(226, 244, 255, 0.22)',
-      stroke: 'rgba(255, 255, 255, 0.38)',
-      lw: 1.2,
-    });
-  }
+  if (propDiscProj) polys.push({ proj: propDiscProj, fill: 'rgba(226,244,255,0.22)', stroke: 'rgba(255,255,255,0.38)', lw: 1.2 });
   for (let b = 0; b < 2; b += 1) {
     const a = plane.propAngle + b * Math.PI;
     const ca = Math.cos(a);
     const sa = Math.sin(a);
     const px = -sa * 0.16;
     const py = ca * 0.16;
-    addQuad(
-      [px, 0.08 + py, 4.66],
-      [-px, 0.08 - py, 4.66],
-      [ca * 1.92 - px * 0.6, 0.08 + sa * 1.92 - py * 0.6, 4.66],
-      [ca * 1.92 + px * 0.6, 0.08 + sa * 1.92 + py * 0.6, 4.66],
-      'rgba(40, 52, 68, 0.72)',
-      null,
-    );
+    addQuad([px, 0.08 + py, 4.66], [-px, 0.08 - py, 4.66], [ca * 1.92 - px * 0.6, 0.08 + sa * 1.92 - py * 0.6, 4.66], [ca * 1.92 + px * 0.6, 0.08 + sa * 1.92 + py * 0.6, 4.66], 'rgba(40,52,68,0.72)', null);
   }
 
   polys.sort((a, b) => b.proj.avgZ - a.proj.avgZ);
 
+  const pW = (pt) => {
+    const w = toWorld(...pt);
+    return projectPoint(t, w.x, w.y, w.z);
+  };
   const strutPairs = [
     [[-0.86, -0.58, 0.45], [-3.8, wingY + 0.1, 0.25]],
     [[0.86, -0.58, 0.45], [3.8, wingY + 0.1, 0.25]],
@@ -1035,8 +1008,8 @@ function drawAircraft(ctx, t, plane, world) {
   ctx.strokeStyle = '#253345';
   ctx.lineCap = 'round';
   for (let i = 0; i < strutPairs.length; i += 1) {
-    const a = projectPoint(t, ...Object.values(toWorld(...strutPairs[i][0])));
-    const b = projectPoint(t, ...Object.values(toWorld(...strutPairs[i][1])));
+    const a = pW(strutPairs[i][0]);
+    const b = pW(strutPairs[i][1]);
     if (!a || !b) continue;
     ctx.lineWidth = clamp(2.1 * a.scale * 0.06, 1.6, 4.2);
     ctx.beginPath();
@@ -1044,15 +1017,10 @@ function drawAircraft(ctx, t, plane, world) {
     ctx.lineTo(b.sx, b.sy);
     ctx.stroke();
   }
-
-  const wheels = [
-    [-1.55, -1.65, 0.65, 0.56],
-    [1.55, -1.65, 0.65, 0.56],
-    [0, -0.95, -5.9, 0.3],
-  ];
+  const wheels = [[-1.55, -1.65, 0.65, 0.56], [1.55, -1.65, 0.65, 0.56], [0, -0.95, -5.9, 0.3]];
   for (let i = 0; i < wheels.length; i += 1) {
     const w = wheels[i];
-    const wp = projectPoint(t, ...Object.values(toWorld(w[0], w[1], w[2])));
+    const wp = pW([w[0], w[1], w[2]]);
     if (!wp) continue;
     const r = clamp(w[3] * wp.scale, 2.5, 16);
     ctx.fillStyle = '#1b222c';
@@ -1064,25 +1032,18 @@ function drawAircraft(ctx, t, plane, world) {
     ctx.arc(wp.sx, wp.sy, r * 0.28, 0, Math.PI * 2);
     ctx.fill();
   }
-
   for (let i = 0; i < polys.length; i += 1) {
     drawProjectedPoly(ctx, polys[i].proj, polys[i].fill, polys[i].stroke, polys[i].lw);
   }
-
   const navLights = [
-    { pos: [-7.5, wingY + 0.25, 0.25], color: '#ff3b47', glow: 'rgba(255, 59, 71, 0.42)', on: true },
-    { pos: [7.5, wingY + 0.25, 0.25], color: '#2dff8b', glow: 'rgba(45, 255, 139, 0.42)', on: true },
-    {
-      pos: [0, 2.68, -6.55],
-      color: '#ffffff',
-      glow: 'rgba(255, 255, 255, 0.55)',
-      on: Math.sin(world.time * 9.5) > 0.2,
-    },
+    { pos: [-7.5, wingY + 0.25, 0.25], color: '#ff3b47', glow: 'rgba(255,59,71,0.42)', on: true },
+    { pos: [7.5, wingY + 0.25, 0.25], color: '#2dff8b', glow: 'rgba(45,255,139,0.42)', on: true },
+    { pos: [0, 2.68, -6.55], color: '#ffffff', glow: 'rgba(255,255,255,0.55)', on: Math.sin(world.time * 9.5) > 0.2 },
   ];
   for (let i = 0; i < navLights.length; i += 1) {
     const nl = navLights[i];
     if (!nl.on) continue;
-    const p = projectPoint(t, ...Object.values(toWorld(...nl.pos)));
+    const p = pW(nl.pos);
     if (!p) continue;
     const r = clamp(0.24 * p.scale, 2.4, 6.2);
     ctx.fillStyle = nl.glow;
@@ -1118,8 +1079,8 @@ function drawAtmosphericEffects(ctx, width, height, plane, world, palette) {
 
   if (palette.rainIntensity > 0) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(218, 232, 246, 0.32)';
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = 'rgba(236, 248, 255, 0.42)';
+    ctx.lineWidth = 1.45;
     const drops = 78;
     const driftX = -46 - world.currentWindSpeed * 3.2;
     for (let i = 0; i < drops; i += 1) {

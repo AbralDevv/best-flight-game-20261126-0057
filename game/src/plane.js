@@ -1,17 +1,5 @@
-
-import { FLIGHT, MS_TO_KNOTS, WORLD } from './config.js';
+import { clamp, FLIGHT, MS_TO_KNOTS, normAngle, WORLD } from './config.js';
 import { getRunwayLocal, getTerrainHeight, isOverRunway, spawnSmokePuff } from './world.js';
-
-function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
-}
-
-function normalizeAngle(rad) {
-  let a = rad;
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
-}
 
 export function createPlane(mission) {
   const start = mission.startPos;
@@ -125,7 +113,7 @@ export function stepPlane(plane, controls, world, dt) {
   if (plane.onGround) {
     plane.roll += (0 - plane.roll) * Math.min(1, dt * 8);
     plane.pitch += (0.015 - plane.pitch) * Math.min(1, dt * 6);
-    plane.yaw = normalizeAngle(plane.yaw + plane.aileronInput * 0.65 * dt);
+    plane.yaw = normAngle(plane.yaw + plane.aileronInput * 0.65 * dt);
 
     const thrust = plane.fuel > 0 ? plane.throttle * FLIGHT.maxThrust * 0.55 : 0;
     const brakeDecel = (plane.airbrake ? 22 : 9.5) + (plane.throttle < 0.12 ? 8.5 : 0);
@@ -210,7 +198,7 @@ export function stepPlane(plane, controls, world, dt) {
 
     const turnScale = 48 / Math.max(32, plane.speed);
     const yawRate = Math.sin(plane.roll) * FLIGHT.turnFactor * turnScale;
-    plane.yaw = normalizeAngle(plane.yaw + yawRate * dt);
+    plane.yaw = normAngle(plane.yaw + yawRate * dt);
 
     const thrust = plane.fuel > 0 ? plane.throttle * FLIGHT.maxThrust : 0;
     const liftCoeff = computeLiftCoefficient(plane.pitch, plane.speed);
@@ -264,8 +252,8 @@ export function stepPlane(plane, controls, world, dt) {
     const distFromCenter = Math.hypot(plane.x, plane.z - 600);
     if (distFromCenter > WORLD.archipelagoRadius + 300) {
       const toCenterYaw = Math.atan2(-plane.x, 600 - plane.z);
-      const diff = normalizeAngle(toCenterYaw - plane.yaw);
-      plane.yaw = normalizeAngle(plane.yaw + clamp(diff, -1, 1) * 1.1 * dt);
+      const diff = normAngle(toCenterYaw - plane.yaw);
+      plane.yaw = normAngle(plane.yaw + clamp(diff, -1, 1) * 1.1 * dt);
       setAlert(plane, 'ARCHIPELAGO BOUNDARY — TURNING BACK', 1.2);
     }
 

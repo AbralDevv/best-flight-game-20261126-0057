@@ -134,7 +134,6 @@ export function createInput(canvas, callbacks = {}) {
 
   return {
     sampleControls,
-    isInvertPitch: () => invertPitch,
     destroy,
   };
 }

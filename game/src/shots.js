@@ -1,5 +1,4 @@
-
-import { FLIGHT, SCREEN, STEP } from './config.js';
+import { clamp, FLIGHT, normAngle, SCREEN, STEP } from './config.js';
 import {
   computeMissionBreakdown,
   createMissionProgress,
@@ -10,21 +9,10 @@ import { createPlane, stepPlane } from './plane.js';
 import { createCameraState, updateCamera } from './render.js';
 import { createWorld, getRunwayLocal, spawnRingBurst, stepWorld } from './world.js';
 
-function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
-}
-
-function normalizeAngle(rad) {
-  let a = rad;
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
-}
-
 export function computeAutopilotControls(world, plane, mission) {
   if (plane.onGround) {
     const local = getRunwayLocal(world.runway, plane.x, plane.z);
-    const headingErr = normalizeAngle(world.runway.heading - plane.yaw);
+    const headingErr = normAngle(world.runway.heading - plane.yaw);
     const steer = clamp(headingErr * 2.5 - local.lateral * 0.04, -1, 1);
     return { roll: steer, pitch: 0, throttleDelta: -1, airbrake: true };
   }
@@ -66,8 +54,9 @@ export function computeAutopilotControls(world, plane, mission) {
   const dz = targetZ - plane.z;
   const horizDist = Math.max(12, Math.hypot(dx, dz));
   const desiredTrackYaw = Math.atan2(dx - world.currentWindX * 0.85, dz - world.currentWindZ * 0.85);
-  const yawErr = normalizeAngle(desiredTrackYaw - plane.yaw);
-  const desiredBank = clamp(yawErr * 1.45, landingApproach ? -0.32 : -0.68, landingApproach ? 0.32 : 0.68);
+  const yawErr = normAngle(desiredTrackYaw - plane.yaw);
+  const maxBank = landingApproach ? 0.32 : 0.68;
+  const desiredBank = clamp(yawErr * 1.45, -maxBank, maxBank);
   const rollCmd = clamp((desiredBank - plane.roll) * 2.8, -1, 1);
 
   const dy = targetY - plane.y;
@@ -81,13 +70,12 @@ export function computeAutopilotControls(world, plane, mission) {
   const speedErr = desiredSpeed - plane.speed;
   const throttleDelta = speedErr > 2.5 ? 1 : speedErr < -2.5 ? -1 : 0;
   const airbrake = speedErr < -6.5 || (landingApproach && plane.speed > 43);
-
   return { roll: rollCmd, pitch: pitchCmd, throttleDelta, airbrake };
 }
 
-function stepAutopilotTick(world, plane, cam, mission, progress) {
+function stepAutopilotTick(world, plane, cam, mission, progress, overrideControls = null) {
   stepWorld(world, STEP);
-  const controls = computeAutopilotControls(world, plane, mission);
+  const controls = overrideControls || computeAutopilotControls(world, plane, mission);
   const events = stepPlane(plane, controls, world, STEP);
   progress.elapsed += STEP;
 
@@ -127,10 +115,16 @@ export function stageShotScene(shot, seed) {
   updateCamera(cam, plane, world, STEP, true);
 
   if (shot === 'start') {
-    const steps = Math.round(2.5 / STEP);
+    const steps = Math.round(2.4 / STEP);
     for (let i = 0; i < steps; i += 1) {
       stepAutopilotTick(world, plane, cam, mission, progress);
     }
+    cam.distOverride = 16.2;
+    cam.heightOverride = 4.3;
+    cam.yawOffset = -0.22;
+    cam.panYaw = -0.17;
+    cam.pitchOverride = -0.075;
+    updateCamera(cam, plane, world, STEP, true);
     return {
       screen: SCREEN.TITLE,
       selectedMissionIndex: 0,
@@ -151,12 +145,15 @@ export function stageShotScene(shot, seed) {
       const ev = stepAutopilotTick(world, plane, cam, mission, progress);
       if (ev.crashed || ev.landed) break;
       const nextRing = world.rings.find((r) => !r.cleared);
-      if (progress.ringsCleared >= 3 && nextRing) {
+      if (progress.ringsCleared >= 4 && nextRing) {
         const dist = Math.hypot(nextRing.x - plane.x, nextRing.z - plane.z);
-        if (dist > 145 && dist < 215) break;
+        const yawErr = Math.abs(normAngle(Math.atan2(nextRing.x - plane.x, nextRing.z - plane.z) - plane.yaw));
+        if (dist >= 95 && dist <= 122 && yawErr < 0.1) break;
       }
     }
+    plane.alertTimer = 0;
     cam.cockpit = true;
+    cam.pitchOverride = -0.175;
     updateCamera(cam, plane, world, STEP, true);
     return {
       screen: SCREEN.PLAYING,
@@ -174,15 +171,33 @@ export function stageShotScene(shot, seed) {
 
   if (shot === 'play') {
     const maxSteps = Math.round(25 / STEP);
+    let postRing1Ticks = 0;
     for (let i = 0; i < maxSteps; i += 1) {
-      const ev = stepAutopilotTick(world, plane, cam, mission, progress);
-      if (ev.crashed) break;
+      let override = null;
       const nextRing = world.rings.find((r) => !r.cleared);
-      if (progress.ringsCleared >= 1 && nextRing) {
+      if (progress.ringsCleared === 1 && nextRing) {
+        postRing1Ticks += 1;
+        if (postRing1Ticks <= 16) {
+          override = { roll: -0.45, pitch: -0.02, throttleDelta: 1, airbrake: false };
+        } else {
+          const base = computeAutopilotControls(world, plane, mission);
+          const wantBank = 0.46;
+          override = { ...base, roll: clamp((wantBank - plane.roll) * 3.8, -1, 1) };
+        }
+      }
+      const ev = stepAutopilotTick(world, plane, cam, mission, progress, override);
+      if (ev.crashed) break;
+      if (progress.ringsCleared === 1 && postRing1Ticks > 36 && nextRing) {
         const dist = Math.hypot(nextRing.x - plane.x, nextRing.z - plane.z);
-        if (dist > 155 && dist < 225) break;
+        const yawErr = Math.abs(normAngle(Math.atan2(nextRing.x - plane.x, nextRing.z - plane.z) - plane.yaw));
+        if (plane.roll >= 0.40 && dist > 190 && dist < 270 && yawErr < 0.16 && plane.wingtipTrails[0].length >= 16) {
+          break;
+        }
       }
     }
+    cam.distOverride = 20.5;
+    cam.panYaw = -0.08;
+    updateCamera(cam, plane, world, STEP, true);
     return {
       screen: SCREEN.PLAYING,
       selectedMissionIndex: missionIndex,
@@ -193,6 +208,7 @@ export function stageShotScene(shot, seed) {
       progress,
       breakdown: null,
       campaignScore: 0,
+      cockpitView: false,
     };
   }
 
@@ -214,7 +230,6 @@ export function stageShotScene(shot, seed) {
     plane,
     plane.landingMetrics || { speed: 38, lateralOffset: 1.4, sinkRate: 2.2 },
   );
-  const campaignScore = 2460 + breakdown.totalScore;
   return {
     screen: landed || !plane.crashed ? SCREEN.COMPLETE : SCREEN.CRASHED,
     selectedMissionIndex: missionIndex,
@@ -224,6 +239,7 @@ export function stageShotScene(shot, seed) {
     cam,
     progress,
     breakdown,
-    campaignScore,
+    campaignScore: 2460 + breakdown.totalScore,
+    cockpitView: false,
   };
 }
