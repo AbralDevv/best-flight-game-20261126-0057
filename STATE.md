@@ -206,3 +206,14 @@ Note: Confirmed in kit `RULES.txt` ("2. There is no local grade of this competit
   `.makefun/freshness.json`; anchor/beacon untouched. Git identity for new
   commits: AbralDevv <94212582+AbralDevv@users.noreply.github.com>.
 - (check + submit result to be recorded here after `makefun check` + `makefun submit`)
+- SUBMITTED Round 2, 2026-11-26 ~22:57 WIB: submission
+  01a21893-786b-74c7-b0ae-fd8d9f71baee, commit b3608f2, claim code
+  AF-ZTCG9-PGHE9-MTH5V-HHCTD, status: stage submitted, grading queue
+  (backlog — do NOT resubmit; poll status again in 5 min). Local check:
+  15 passed, 0 failed, 7 skipped, 3 at-submission; server status:
+  Round 2 passed every validity check (incl. repo_owner,
+  thinking_priced 50 records, thinking_reproduces 99.0%). Round 1 entry
+  was 01a217ea-f883-7087-b2b7-92a97852d407, rank 78/6258, score 739158.
+  Bundle: ~/bounties/transcripts-r2.tar.gz (sha256
+  9635b54d2b08866b632f2079328208352926b710b07ac5ff6e50d568fbe08c01,
+  29 sessions: 1 antigravity + 28 muse-app, 26 usage rows attached).
