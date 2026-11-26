@@ -1,13 +1,10 @@
-// Unified keyboard + gentle mouse flight input handler.
-// Arrows / WASD steer pitch and bank; Shift/Ctrl adjust throttle; Space deploys airbrake;
-// P pauses, R restarts, Enter starts/advances, M toggles sound, I toggles inverted pitch.
 
 export function createInput(canvas, callbacks = {}) {
   const keys = new Set();
   const mouse = {
     active: false,
-    nx: 0, // -1..1 horizontal offset from screen center
-    ny: 0, // -1..1 vertical offset from screen center
+    nx: 0,
+    ny: 0,
     lastMoveTime: 0,
   };
   let invertPitch = false;
@@ -30,12 +27,15 @@ export function createInput(canvas, callbacks = {}) {
     else if (code === 'KeyP' || code === 'Escape') callbacks.onPause?.();
     else if (code === 'KeyR') callbacks.onRestart?.();
     else if (code === 'KeyM') callbacks.onMute?.();
+    else if (code === 'KeyC') callbacks.onToggleCockpit?.();
     else if (code === 'KeyI') {
       invertPitch = !invertPitch;
       callbacks.onInvertToggle?.(invertPitch);
     } else if (code === 'Digit1') callbacks.onSelectMission?.(0);
     else if (code === 'Digit2') callbacks.onSelectMission?.(1);
     else if (code === 'Digit3') callbacks.onSelectMission?.(2);
+    else if (code === 'Digit4') callbacks.onSelectMission?.(3);
+    else if (code === 'Digit5') callbacks.onSelectMission?.(4);
   }
 
   function onKeyUp(event) {
@@ -80,7 +80,6 @@ export function createInput(canvas, callbacks = {}) {
   canvas.addEventListener('mouseleave', onMouseLeave);
   canvas.addEventListener('pointerdown', onPointerDown);
 
-  /** Sample current flight control axes combining crisp keyboard inputs and gentle mouse steering. */
   function sampleControls() {
     let roll = 0;
     let pitch = 0;
@@ -105,7 +104,6 @@ export function createInput(canvas, callbacks = {}) {
 
     const keyboardSteering = roll !== 0 || pitch !== 0;
 
-    // Gentle mouse steering when keyboard axes are idle and pointer moved recently
     if (!keyboardSteering && mouse.active && performance.now() - mouse.lastMoveTime < 3500) {
       const deadzone = 0.08;
       const mx = Math.abs(mouse.nx) > deadzone ? (mouse.nx - Math.sign(mouse.nx) * deadzone) / (1 - deadzone) : 0;

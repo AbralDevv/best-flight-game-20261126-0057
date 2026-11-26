@@ -1,4 +1,3 @@
-// Mission definitions, live objective tracking, and sortie score breakdown for SKYLINE COURIER.
 
 import { MS_TO_KNOTS, SCORING } from './config.js';
 
@@ -17,7 +16,7 @@ export const MISSIONS = [
     parTime: 95,
     timeLimit: 180,
     weather: 'morning',
-    windSpeed: 2.2,         // ~4 kt light coastal breeze
+    windSpeed: 2.2,
     windDir: 0.75,
     gustStrength: 0.4,
     startPos: { x: 0, y: 112, z: -260 },
@@ -40,7 +39,7 @@ export const MISSIONS = [
     parTime: 85,
     timeLimit: 170,
     weather: 'afternoon',
-    windSpeed: 5.5,         // ~11 kt sea breeze
+    windSpeed: 5.5,
     windDir: 1.4,
     gustStrength: 1.2,
     startPos: { x: -45, y: 145, z: -340 },
@@ -63,7 +62,7 @@ export const MISSIONS = [
     parTime: 115,
     timeLimit: 195,
     weather: 'storm',
-    windSpeed: 11.4,        // ~22 kt crosswind
+    windSpeed: 11.4,
     windDir: 1.52,
     gustStrength: 3.4,
     startPos: { x: -75, y: 130, z: -380 },
@@ -72,7 +71,68 @@ export const MISSIONS = [
     startThrottle: 0.76,
     runwayHeading: 0.04,
   },
+  {
+    id: 'ridge-rescue',
+    number: 4,
+    code: 'M04',
+    name: 'RIDGE RESCUE',
+    subtitle: 'Lighthouse Medic Pickup',
+    brief: 'Fly 3 approach gates through the ridge gap, then land on the short lighthouse strip to pick up the stranded medic crew.',
+    goalType: 'landing',
+    ringCount: 3,
+    requireLanding: true,
+    startingFuel: 70,
+    parTime: 100,
+    timeLimit: 185,
+    weather: 'afternoon',
+    windSpeed: 7.5,
+    windDir: 1.1,
+    gustStrength: 1.8,
+    startPos: { x: -60, y: 150, z: -360 },
+    startYaw: 0.08,
+    startSpeed: 62,
+    startThrottle: 0.72,
+    runwayHeading: 0.06,
+  },
+  {
+    id: 'wildfire-scoop',
+    number: 5,
+    code: 'M05',
+    name: 'WILDFIRE SCOOP',
+    subtitle: 'Sea Scoop & Ridge Fire Drop',
+    brief: 'Scoop 5 low passes over the lagoon, drop water on the ridge fire line, then land on the lit strip on tight fuel.',
+    goalType: 'storm',
+    ringCount: 5,
+    requireLanding: true,
+    startingFuel: 58,
+    parTime: 120,
+    timeLimit: 200,
+    weather: 'storm',
+    windSpeed: 10.2,
+    windDir: 1.6,
+    gustStrength: 3.0,
+    startPos: { x: -80, y: 135, z: -390 },
+    startYaw: 0.12,
+    startSpeed: 64,
+    startThrottle: 0.76,
+    runwayHeading: 0.02,
+  },
 ];
+
+export function gradeTouchdownFPM(sinkRateMs) {
+  const fpm = Math.round(Math.max(0, sinkRateMs) * 196.85);
+  if (fpm <= 200) return { fpm, label: 'GREASED IT', grade: 'S' };
+  if (fpm <= 400) return { fpm, label: 'FIRM BUT FAIR', grade: 'A' };
+  if (fpm <= 650) return { fpm, label: 'HARD TOUCHDOWN', grade: 'B' };
+  return { fpm, label: 'SLAMMED IN', grade: 'C' };
+}
+
+export function fuelBurnDecision(throttle, fuelPct) {
+  if (fuelPct <= 12) return 'CRITICAL — CUT THROTTLE, GLIDE HOME';
+  if (throttle > 0.85 && fuelPct < 35) return 'HIGH BURN — EASE OFF FOR RANGE';
+  if (throttle < 0.45) return 'ECONOMY CRUISE — GOOD RANGE';
+  return 'CRUISE BURN — ON PLAN';
+}
 
 export function getMissionByIndex(index) {
   const clamped = ((index % MISSIONS.length) + MISSIONS.length) % MISSIONS.length;
@@ -95,6 +155,8 @@ export function createMissionProgress(mission) {
     landingTouchSpeedKt: 0,
     landingCenterOffset: 0,
     landingSinkRate: 0,
+    landingFpm: 0,
+    landingGrade: '',
     grade: 'B',
     completed: false,
     failReason: '',
@@ -129,6 +191,9 @@ export function computeMissionBreakdown(mission, progress, plane, landingMetrics
     progress.landingTouchSpeedKt = Math.round(landingMetrics.speed * MS_TO_KNOTS);
     progress.landingCenterOffset = Math.round(Math.abs(landingMetrics.lateralOffset) * 10) / 10;
     progress.landingSinkRate = Math.round(landingMetrics.sinkRate * 10) / 10;
+    const td = gradeTouchdownFPM(landingMetrics.sinkRate);
+    progress.landingFpm = td.fpm;
+    progress.landingGrade = td.label;
   }
 
   const totalScore = Math.max(

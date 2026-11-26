@@ -1,4 +1,3 @@
-// Deterministic seeded PRNG (Mulberry32) so archipelago layouts, clouds, and screenshot shots reproduce identically.
 
 export function createRng(seed) {
   let state = (seed >>> 0) || 1;

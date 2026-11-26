@@ -1,5 +1,3 @@
-// Configuration constants for SKYLINE COURIER — Island Run.
-// All units are metric internally (meters, seconds, radians) with display helpers for knots & feet.
 
 export const GAME_TITLE = 'SKYLINE COURIER';
 export const GAME_SUBTITLE = 'ISLAND RUN';
@@ -21,12 +19,12 @@ export const SCREEN = {
 };
 
 export const FLIGHT = {
-  minSpeed: 24,            // ~47 kt minimum stall boundary
-  stallSpeed: 30,          // ~58 kt stall warning threshold
-  landingMaxSpeed: 47.5,   // ~92 kt safe touchdown limit
-  hardLandingMaxSpeed: 64, // ~124 kt survives with hull damage
-  cruiseSpeed: 58,         // ~113 kt comfortable cruise
-  maxSpeed: 96,            // ~186 kt redline dive speed
+  minSpeed: 24,
+  stallSpeed: 30,
+  landingMaxSpeed: 47.5,
+  hardLandingMaxSpeed: 64,
+  cruiseSpeed: 58,
+  maxSpeed: 96,
   gravity: 9.81,
   maxThrust: 31.0,
   dragBase: 0.0058,
@@ -35,19 +33,19 @@ export const FLIGHT = {
   liftCoeff: 0.0031,
   rollRate: 2.35,
   pitchRate: 1.55,
-  maxRoll: 1.08,           // ~62 deg max bank
-  maxPitchUp: 0.56,        // ~32 deg climb
-  maxPitchDown: -0.62,     // ~35 deg dive
+  maxRoll: 1.08,
+  maxPitchUp: 0.56,
+  maxPitchDown: -0.62,
   turnFactor: 1.18,
   rollAutoLevel: 1.05,
   pitchAutoLevel: 0.48,
-  minControlAuthority: 0.58, // controls remain responsive even at low speeds
-  fuelIdleBurn: 0.34,      // % per second at idle
-  fuelThrottleBurn: 1.52,  // extra % per second at full throttle
-  ceilingAlt: 520,         // soft service ceiling in meters (~1700 ft)
-  runwaySafeRoll: 0.34,    // ~19.5 deg max bank at touchdown
-  runwaySafeSink: 9.5,     // m/s vertical sink speed for clean touchdown
-  gearHeight: 1.7,         // aircraft belly-to-wheel clearance
+  minControlAuthority: 0.58,
+  fuelIdleBurn: 0.34,
+  fuelThrottleBurn: 1.52,
+  ceilingAlt: 520,
+  runwaySafeRoll: 0.34,
+  runwaySafeSink: 9.5,
+  gearHeight: 1.7,
 };
 
 export const CAMERA = {

@@ -1,6 +1,3 @@
-// Glass-cockpit aviation HUD and interactive flight screens for SKYLINE COURIER:
-// heading compass ribbon, airspeed knots tape, altimeter feet tape + VSI, pitch ladder & FPV,
-// throttle quadrant, fuel & hull gauges, tactical archipelago radar, and briefing/debrief cards.
 
 import {
   FLIGHT,
@@ -11,7 +8,7 @@ import {
   MS_TO_KNOTS,
   SCREEN,
 } from './config.js';
-import { getActiveObjective, MISSIONS } from './missions.js';
+import { getActiveObjective, gradeTouchdownFPM, MISSIONS } from './missions.js';
 import { roundRect } from './render.js';
 
 function clamp(v, min, max) {
@@ -43,7 +40,6 @@ function drawGlassPanel(ctx, x, y, w, h, radius = 8, border = 'rgba(130, 214, 24
   ctx.stroke();
 }
 
-/** Center lightweight artificial horizon pitch ladder and winged Flight Path Vector. */
 function drawAttitudeAndFpv(ctx, width, height, plane) {
   const cx = width * 0.5;
   const cy = height * 0.44;
@@ -97,7 +93,6 @@ function drawAttitudeAndFpv(ctx, width, height, plane) {
   ctx.setLineDash([]);
   ctx.restore();
 
-  // Fixed boresight chevron + live Flight Path Vector (drifts with crosswind & climb/sink)
   const driftRad = Math.atan2(plane.vx, plane.vz) - plane.yaw;
   let normDrift = driftRad;
   while (normDrift > Math.PI) normDrift -= Math.PI * 2;
@@ -120,7 +115,6 @@ function drawAttitudeAndFpv(ctx, width, height, plane) {
   ctx.restore();
 }
 
-/** Top-center sliding HEADING compass tape with golden target waypoint bug. */
 function drawHeadingCompass(ctx, width, plane, objective) {
   const w = 360;
   const h = 48;
@@ -160,7 +154,6 @@ function drawHeadingCompass(ctx, width, plane, objective) {
     }
   }
 
-  // Golden target bearing bug on compass ribbon
   if (objective && objective.kind !== 'done') {
     let diff = objective.bearingDeg - headingDeg;
     while (diff > 180) diff -= 360;
@@ -176,7 +169,6 @@ function drawHeadingCompass(ctx, width, plane, objective) {
   }
   ctx.restore();
 
-  // Digital heading readout box centered below lubber triangle
   const boxW = 84;
   const boxH = 22;
   ctx.fillStyle = 'rgba(7, 17, 30, 0.94)';
@@ -193,7 +185,6 @@ function drawHeadingCompass(ctx, width, plane, objective) {
   ctx.fillText(`HDG ${String(Math.round(headingDeg)).padStart(3, '0')}°`, centerX, y + h + 6);
 }
 
-/** Left-side vertical AIRSPEED (KNOTS) scrolling ladder with color speed arcs. */
 function drawAirspeedTape(ctx, height, plane) {
   const w = 88;
   const h = 236;
@@ -205,7 +196,6 @@ function drawAirspeedTape(ctx, height, plane) {
   const midY = y + h * 0.5;
   const pxPerKt = 2.6;
 
-  // Header tag
   ctx.fillStyle = '#8ad6f5';
   ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'center';
@@ -216,12 +206,11 @@ function drawAirspeedTape(ctx, height, plane) {
   ctx.rect(x + 4, y + 22, w - 8, h - 28);
   ctx.clip();
 
-  // Speed envelope color strip along right inner edge
   const arcs = [
-    { min: 0, max: 58, color: '#ff4d57' },    // stall red
-    { min: 58, max: 92, color: '#e9f6ff' },   // safe landing white
-    { min: 92, max: 165, color: '#3ee69a' },  // cruise green
-    { min: 165, max: 220, color: '#ffb84d' }, // overspeed amber
+    { min: 0, max: 58, color: '#ff4d57' },
+    { min: 58, max: 92, color: '#e9f6ff' },
+    { min: 92, max: 165, color: '#3ee69a' },
+    { min: 165, max: 220, color: '#ffb84d' },
   ];
   for (let i = 0; i < arcs.length; i += 1) {
     const yTop = midY - (arcs[i].max - knots) * pxPerKt;
@@ -252,7 +241,6 @@ function drawAirspeedTape(ctx, height, plane) {
   }
   ctx.restore();
 
-  // Central digital KNOTS readout pointer box
   const borderCol = plane.stalling ? '#ff4d57' : plane.overSpeedWarn ? '#ffb84d' : '#6de6ff';
   ctx.fillStyle = 'rgba(6, 16, 28, 0.96)';
   ctx.strokeStyle = borderCol;
@@ -270,7 +258,6 @@ function drawAirspeedTape(ctx, height, plane) {
   ctx.fillStyle = '#8ad6f5';
   ctx.fillText('KT', x + w - 21, midY + 2);
 
-  // Airbrake or stall annunciator pill right beneath the speed tape
   if (plane.stalling || plane.airbrake || plane.overSpeedWarn) {
     const label = plane.stalling ? 'STALL' : plane.overSpeedWarn ? 'OVERSPEED' : 'AIRBRAKE';
     const bg = plane.stalling ? 'rgba(220, 42, 54, 0.9)' : 'rgba(230, 148, 36, 0.9)';
@@ -285,7 +272,6 @@ function drawAirspeedTape(ctx, height, plane) {
   }
 }
 
-/** Right-side vertical ALTIMETER (FEET) tape + AGL + Vertical Speed Indicator. */
 function drawAltimeterTape(ctx, width, height, plane) {
   const w = 96;
   const h = 236;
@@ -331,7 +317,6 @@ function drawAltimeterTape(ctx, width, height, plane) {
   }
   ctx.restore();
 
-  // Digital ALTITUDE readout box
   const borderCol = plane.terrainWarn ? '#ff4d57' : '#6de6ff';
   ctx.fillStyle = 'rgba(6, 16, 28, 0.96)';
   ctx.strokeStyle = borderCol;
@@ -349,7 +334,6 @@ function drawAltimeterTape(ctx, width, height, plane) {
   ctx.fillStyle = '#8ad6f5';
   ctx.fillText('FT', x + w - 12, midY + 2);
 
-  // Compact AGL + VSI readout strip beneath the altimeter
   drawGlassPanel(ctx, x, y + h + 8, w, 40, 6);
   ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'left';
@@ -368,7 +352,6 @@ function drawAltimeterTape(ctx, width, height, plane) {
   ctx.fillText(`${sign}${fpm}`, x + w - 8, y + h + 37);
 }
 
-/** Bottom-left engine/systems cluster: THROTTLE lever, FUEL gauge, HULL integrity, and WIND vector. */
 function drawSystemsCluster(ctx, height, plane, world) {
   const x = 18;
   const h = 114;
@@ -376,7 +359,6 @@ function drawSystemsCluster(ctx, height, plane, world) {
   const y = height - h - 16;
   drawGlassPanel(ctx, x, y, w, h, 10);
 
-  // 1. Vertical THROTTLE quadrant column
   const thrX = x + 16;
   const thrY = y + 24;
   const thrW = 24;
@@ -399,7 +381,6 @@ function drawSystemsCluster(ctx, height, plane, world) {
   roundRect(ctx, thrX + 2, thrY + thrH - thrFillH, thrW - 4, thrFillH, 3);
   ctx.fill();
 
-  // Lever handle bar
   const knobY = thrY + thrH - thrFillH;
   ctx.fillStyle = '#ffffff';
   roundRect(ctx, thrX - 3, knobY - 3, thrW + 6, 6, 2);
@@ -409,11 +390,9 @@ function drawSystemsCluster(ctx, height, plane, world) {
   ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(`${Math.round(plane.throttle * 100)}%`, thrX + thrW * 0.5, y + h - 8);
 
-  // 2. FUEL, HULL, and WIND horizontal rows
   const colX = x + 56;
   const barW = 148;
 
-  // FUEL bar
   const fuelPct = clamp(plane.fuel, 0, 100);
   const fuelColor = fuelPct < 15 ? '#ff4d57' : fuelPct < 30 ? '#ffbc47' : '#40e8a4';
   ctx.textAlign = 'left';
@@ -431,7 +410,6 @@ function drawSystemsCluster(ctx, height, plane, world) {
   roundRect(ctx, colX, y + 28, barW * (fuelPct / 100), 12, 4);
   ctx.fill();
 
-  // HULL integrity bar
   const hullPct = clamp(plane.health, 0, 100);
   const hullColor = hullPct < 35 ? '#ff4d57' : hullPct < 70 ? '#ffbc47' : '#58d4ff';
   ctx.textAlign = 'left';
@@ -448,13 +426,11 @@ function drawSystemsCluster(ctx, height, plane, world) {
   roundRect(ctx, colX, y + 64, barW * (hullPct / 100), 12, 4);
   ctx.fill();
 
-  // Fuel economy & safe landing reminder footer
   ctx.textAlign = 'left';
   ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#9ac0d8';
   ctx.fillText(`BURN ${plane.fuelBurnRate.toFixed(1)}%/s · LAND <92 KT`, colX, y + 97);
 
-  // 3. WIND directional dial on the right side of the systems panel
   const windCx = x + w - 42;
   const windCy = y + 48;
   const windR = 24;
@@ -493,7 +469,6 @@ function drawSystemsCluster(ctx, height, plane, world) {
   ctx.fillText(`${windKt} KT`, windCx, y + 100);
 }
 
-/** Bottom-right circular archipelago MFD tactical radar (heading-up). */
 function drawTacticalRadar(ctx, width, height, world, plane) {
   const r = 64;
   const cx = width - r - 20;
@@ -514,7 +489,6 @@ function drawTacticalRadar(ctx, width, height, world, plane) {
   ctx.arc(cx, cy, r - 2, 0, Math.PI * 2);
   ctx.clip();
 
-  // Range circles + crosshair
   ctx.strokeStyle = 'rgba(98, 178, 212, 0.22)';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -535,7 +509,6 @@ function drawTacticalRadar(ctx, width, height, world, plane) {
     return { x: cx + rx * scale, y: cy - rz * scale };
   }
 
-  // Island silhouettes
   for (let i = 0; i < world.islands.length; i += 1) {
     const isl = world.islands[i];
     const p = toRadar(isl.x, isl.z);
@@ -545,7 +518,6 @@ function drawTacticalRadar(ctx, width, height, world, plane) {
     ctx.fill();
   }
 
-  // Runway strip icon
   const rwStart = toRadar(
     world.runway.x - world.runway.sinH * 210,
     world.runway.z - world.runway.cosH * 210,
@@ -561,7 +533,6 @@ function drawTacticalRadar(ctx, width, height, world, plane) {
   ctx.lineTo(rwEnd.x, rwEnd.y);
   ctx.stroke();
 
-  // Remaining mission rings
   const activeRing = world.rings.find((ring) => !ring.cleared);
   for (let i = 0; i < world.rings.length; i += 1) {
     const ring = world.rings[i];
@@ -574,7 +545,6 @@ function drawTacticalRadar(ctx, width, height, world, plane) {
     ctx.fill();
   }
 
-  // Ownship triangle at center
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.moveTo(cx, cy - 7);
@@ -592,9 +562,7 @@ function drawTacticalRadar(ctx, width, height, world, plane) {
   ctx.fillText('RADAR · RWY', cx, cy + r + 12);
 }
 
-/** Top-left mission objective bar & top-right score/time telemetry strip. */
 function drawTopTelemetry(ctx, width, world, plane, progress, objective, campaignScore, muted, screen) {
-  // Top-left mission & objective card
   const lx = 18;
   const ly = 14;
   const lw = 382;
@@ -622,7 +590,6 @@ function drawTopTelemetry(ctx, width, world, plane, progress, objective, campaig
     ly + 52,
   );
 
-  // Top-right score & sortie status card
   const rw = 310;
   const rh = 60;
   const rx = width - rw - 18;
@@ -649,7 +616,6 @@ function drawTopTelemetry(ctx, width, world, plane, progress, objective, campaig
   ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(`[P] PAUSE · [R] RESTART · [M] ${muted ? 'MUTED' : 'SFX ON'}`, rx + 14, ry + 54);
 
-  // Transient flight callout banner (ring score pop, touchdown, warning — hidden on end debrief)
   if (!isComplete && plane.alertTimer > 0 && plane.alertText) {
     const bw = Math.max(260, ctx.measureText(plane.alertText).width + 90);
     const bx = (width - bw) * 0.5;
@@ -672,7 +638,26 @@ function drawTopTelemetry(ctx, width, world, plane, progress, objective, campaig
   }
 }
 
-/** Draw all live cockpit HUD instruments around the chase view. */
+function drawLandingGrade(ctx, width, world, plane, progress) {
+  if (plane.alertTimer > 0) return;
+  const rw = world.runway;
+  const dist = Math.max(10, Math.hypot(plane.x - rw.thresholdPos.x, plane.z - rw.thresholdPos.z));
+  const glideDeg = (Math.atan2(Math.max(0, plane.y - rw.y), dist) * 180) / Math.PI;
+  const slope = glideDeg > 5.3 ? 'TOO HIGH' : glideDeg < 3.7 ? 'TOO LOW' : 'ON GLIDESLOPE';
+  const td = gradeTouchdownFPM(Math.max(0, -plane.vy));
+  const pace = td.fpm <= 200 ? 'GREASED PACE' : td.fpm <= 400 ? 'FIRM PACE' : 'EASE THE SINK';
+  const text = `VS -${td.fpm} FPM · ${slope} · ${pace}`;
+  ctx.font = '800 13px "Segoe UI", system-ui, sans-serif';
+  const bw = Math.max(300, ctx.measureText(text).width + 90);
+  const bx = (width - bw) * 0.5;
+  const by = 92;
+  drawGlassPanel(ctx, bx, by, bw, 30, 7, td.fpm <= 400 ? 'rgba(88, 214, 141, 0.85)' : 'rgba(255, 176, 58, 0.85)');
+  ctx.fillStyle = td.fpm <= 400 ? '#b8f7d2' : '#ffe1a8';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, width * 0.5, by + 15);
+}
+
 export function renderHud(ctx, width, height, state) {
   const { world, plane, progress, screen, campaignScore, muted } = state;
   const objective = getActiveObjective(world.mission, progress, world, plane);
@@ -686,13 +671,17 @@ export function renderHud(ctx, width, height, state) {
   drawSystemsCluster(ctx, height, plane, world);
   drawTacticalRadar(ctx, width, height, world, plane);
   drawTopTelemetry(ctx, width, world, plane, progress, objective, campaignScore, muted, screen);
+  if (
+    screen === SCREEN.PLAYING &&
+    world.mission.requireLanding &&
+    progress.ringsCleared >= progress.ringsTotal &&
+    !plane.onGround &&
+    plane.agl < 90
+  ) {
+    drawLandingGrade(ctx, width, world, plane, progress);
+  }
 }
 
-/**
- * Draw overlay UI cards (Title, Pause, Crashed, Mission Complete) and return clickable button hitboxes.
- * The Title card sits cleanly on the left so the cover screenshot shows the plane, ring, runway,
- * terrain, and every HUD instrument unobstructed!
- */
 export function renderScreenOverlay(ctx, width, height, state) {
   const buttons = [];
   const { screen, selectedMissionIndex, progress, breakdown, plane, world, campaignScore, invertPitch } = state;
@@ -701,7 +690,7 @@ export function renderScreenOverlay(ctx, width, height, state) {
     const px = 116;
     const py = 92;
     const pw = 330;
-    const ph = 422;
+    const ph = 500;
 
     ctx.fillStyle = 'rgba(8, 19, 34, 0.84)';
     ctx.strokeStyle = 'rgba(130, 216, 248, 0.55)';
@@ -710,7 +699,6 @@ export function renderScreenOverlay(ctx, width, height, state) {
     ctx.fill();
     ctx.stroke();
 
-    // Accent stripe across top of dispatch card
     ctx.fillStyle = '#e85a40';
     roundRect(ctx, px + 16, py + 15, 52, 4, 2);
     ctx.fill();
@@ -727,21 +715,27 @@ export function renderScreenOverlay(ctx, width, height, state) {
 
     ctx.fillStyle = '#7ee4ff';
     ctx.font = '700 12.5px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`${GAME_SUBTITLE} · 3-SORTIE CAMPAIGN`, px + 16, py + 76);
+    ctx.fillText(`${GAME_SUBTITLE} · 5-SORTIE CAMPAIGN`, px + 16, py + 76);
 
-    // 3 selectable missions
+    ctx.fillStyle = '#ffd86b';
+    ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('5 MISSIONS · FUEL & DAMAGE · PAPI + FPM GRADE', px + 16, py + 94);
+    ctx.fillText('COCKPIT / CHASE VIEWS · GRADED LANDINGS', px + 16, py + 108);
+
     ctx.fillStyle = '#9cc6de';
     ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('SELECT SORTIE (KEYS 1–3 OR CLICK)', px + 16, py + 104);
+    ctx.fillText('SELECT SORTIE (KEYS 1–5 OR CLICK)', px + 16, py + 126);
 
     const cardTitles = [
       '1. RING RUN · Archipelago Slalom',
       '2. ISLAND HOP · Runway Landing',
       '3. STORM COURIER · Crosswind Run',
+      '4. RIDGE RESCUE · Medic Pickup',
+      '5. WILDFIRE SCOOP · Fire Drop',
     ];
     for (let i = 0; i < MISSIONS.length; i += 1) {
-      const by = py + 122 + i * 54;
-      const bh = 46;
+      const by = py + 144 + i * 50;
+      const bh = 42;
       const bw = pw - 32;
       const selected = i === selectedMissionIndex;
 
@@ -763,30 +757,32 @@ export function renderScreenOverlay(ctx, width, height, state) {
           ? '6 golden sky rings · clear morning · manage fuel'
           : i === 1
             ? '2 approach gates + runway flare landing (<92 KT)'
-            : '5 storm rings · 22 KT crosswind · low fuel landing';
+            : i === 2
+              ? '5 storm rings · 22 KT crosswind · low fuel landing'
+              : i === 3
+                ? '3 ridge gates + short lighthouse strip landing'
+                : '5 low scoop passes + fire drop + tight fuel land';
       ctx.fillText(shortLine, px + 25, by + 26);
 
       buttons.push({ id: `mission-${i}`, x: px + 16, y: by, w: bw, h: bh });
     }
 
-    // Compact controls guide
-    const ctrlY = py + 292;
+    const ctrlY = py + 396;
     ctx.fillStyle = '#9cc6de';
     ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
     ctx.fillText('FLIGHT CONTROLS', px + 16, ctrlY);
 
     ctx.fillStyle = '#e4f4fc';
     ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('WASD / Arrows : Pitch & Bank · Mouse : Gentle Steer', px + 16, ctrlY + 17);
-    ctx.fillText('Shift / Ctrl : Throttle Up/Down · Space : Airbrake', px + 16, ctrlY + 34);
+    ctx.fillText('WASD / Arrows : Pitch & Bank · Mouse : Gentle Steer', px + 16, ctrlY + 14);
+    ctx.fillText('Shift / Ctrl : Throttle · Space : Airbrake · C : Cockpit', px + 16, ctrlY + 28);
     ctx.fillStyle = '#9acae3';
     ctx.fillText(
       `P : Pause · R : Restart · I : Pitch ${invertPitch ? 'Inverted' : 'Normal'} · M : Audio`,
       px + 16,
-      ctrlY + 51,
+      ctrlY + 42,
     );
 
-    // Primary START CTA button
     const btnX = px + 16;
     const btnY = py + ph - 50;
     const btnW = pw - 32;
@@ -917,7 +913,7 @@ export function renderScreenOverlay(ctx, width, height, state) {
     ctx.fillStyle = '#62f2aa';
     ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(
-      isLast ? 'ALL 3 SORTIES DELIVERED · ARCHIPELAGO RUN COMPLETE' : `${world.mission.code} COMPLETE · LOGBOOK VERIFIED`,
+      isLast ? 'ALL 5 SORTIES DELIVERED · ARCHIPELAGO RUN COMPLETE' : `${world.mission.code} COMPLETE · LOGBOOK VERIFIED`,
       px + 24,
       py + 18,
     );
@@ -926,7 +922,6 @@ export function renderScreenOverlay(ctx, width, height, state) {
     ctx.font = '900 24px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(`${world.mission.name} CLEARED`, px + 24, py + 36);
 
-    // Aviation Grade badge on top-right
     const grade = breakdown ? breakdown.grade : 'A';
     ctx.fillStyle = grade === 'S' ? '#ffd86b' : grade === 'A' ? '#58f2a6' : '#7ae3ff';
     roundRect(ctx, px + pw - 72, py + 18, 48, 48, 10);
@@ -937,12 +932,11 @@ export function renderScreenOverlay(ctx, width, height, state) {
     ctx.textBaseline = 'middle';
     ctx.fillText(grade, px + pw - 48, py + 43);
 
-    // Score breakdown rows
     const rows = [
       ['Sky Rings Bonus', `+${(breakdown?.ringScore ?? 0).toLocaleString('en-US')}`, '#ffe58f'],
       [
         world.mission.requireLanding
-          ? `Runway Landing (${progress.landingTouchSpeedKt || 74} KT · ${progress.landingCenterOffset}m off CL)`
+          ? `Runway Landing (${progress.landingTouchSpeedKt || 74} KT · ${progress.landingCenterOffset}m off CL · ${progress.landingFpm || 0} FPM · ${(progress.landingGrade || 'FIRM').split(' ')[0]})`
           : 'Clean Sortie Bonus',
         `+${(breakdown?.landingScore ?? 0).toLocaleString('en-US')}`,
         '#7ef5ba',
@@ -974,7 +968,6 @@ export function renderScreenOverlay(ctx, width, height, state) {
       ry += 33;
     }
 
-    // Total line
     ctx.strokeStyle = 'rgba(130, 214, 245, 0.35)';
     ctx.beginPath();
     ctx.moveTo(px + 24, ry + 4);
@@ -995,7 +988,6 @@ export function renderScreenOverlay(ctx, width, height, state) {
       ry + 22,
     );
 
-    // Buttons
     const bw = 192;
     const bh = 38;
     const btnGrad = ctx.createLinearGradient(px + 24, 0, px + 24 + bw, 0);

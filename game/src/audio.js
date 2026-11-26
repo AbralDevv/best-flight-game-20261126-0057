@@ -1,6 +1,3 @@
-// Procedural WebAudio flight soundscape: propeller engine oscillators, aerodynamic wind noise,
-// ring capture chimes, touchdown tire chirp, damage impacts, stall cautions, and victory fanfare.
-// Zero external audio files — synthesized entirely with native WebAudio nodes.
 
 export function createAudio() {
   let ctx = null;
@@ -32,7 +29,6 @@ export function createAudio() {
       masterGain.gain.value = muted ? 0 : 0.32;
       masterGain.connect(ctx.destination);
 
-      // Propeller engine synth (dual detuned oscillators through warm lowpass filter)
       engineFilter = ctx.createBiquadFilter();
       engineFilter.type = 'lowpass';
       engineFilter.frequency.value = 240;
@@ -57,7 +53,6 @@ export function createAudio() {
       engineOscA.start();
       engineOscB.start();
 
-      // Continuous filtered noise buffer for slipstream wind and storm gusts
       const bufferLen = ctx.sampleRate * 2;
       const noiseBuffer = ctx.createBuffer(1, bufferLen, ctx.sampleRate);
       const data = noiseBuffer.getChannelData(0);
@@ -103,7 +98,6 @@ export function createAudio() {
     return setMuted(!muted);
   }
 
-  /** Update continuous engine hum and wind rush from live aircraft telemetry. */
   function updateFlightSound(plane, world, active, dt) {
     if (!initialized || !ctx) return;
     const now = ctx.currentTime;

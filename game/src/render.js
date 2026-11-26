@@ -1,7 +1,3 @@
-// 2.5D/3D Canvas chase-view renderer for SKYLINE COURIER:
-// perspective projection with near-plane polygon clipping, atmospheric sky/sun/glare,
-// sunlit ocean with swells, faceted shaded archipelago islands, coastal runway with PAPI lights,
-// volumetric clouds + ground shadows, glowing 3D rings, and the articulated Kestrel-4 bush plane.
 
 import { CAMERA, FLIGHT, WEATHER_PALETTES } from './config.js';
 import { getTerrainHeight } from './world.js';
@@ -29,7 +25,6 @@ function mixRgb(c1, c2, t) {
   return `rgb(${r},${g},${b})`;
 }
 
-/** Create smooth chase camera initialized directly behind the aircraft. */
 export function createCameraState(plane) {
   return {
     x: plane.x - Math.sin(plane.yaw) * CAMERA.followDist,
@@ -38,18 +33,25 @@ export function createCameraState(plane) {
     yaw: plane.yaw,
     pitch: plane.pitch * CAMERA.horizonPitchRatio - 0.08,
     roll: plane.roll * CAMERA.horizonRollRatio,
+    cockpit: false,
+    trauma: 0,
   };
 }
 
-/** Smoothly advance chase camera so it follows naturally without fighting pilot inputs. */
 export function updateCamera(cam, plane, world, dt, snap = false) {
   const targetYaw = plane.yaw;
-  const targetPitch = plane.landedStopped
-    ? -0.02
+  const targetPitch = cam.cockpit
+    ? plane.pitch * 0.85
+    : plane.landedStopped
+      ? -0.02
+      : plane.onGround
+        ? -0.08
+        : clamp(plane.pitch * CAMERA.horizonPitchRatio - 0.075, -0.45, 0.34);
+  const targetRoll = cam.cockpit
+    ? plane.roll * 0.45
     : plane.onGround
-      ? -0.08
-      : clamp(plane.pitch * CAMERA.horizonPitchRatio - 0.075, -0.45, 0.34);
-  const targetRoll = plane.onGround ? 0 : plane.roll * CAMERA.horizonRollRatio;
+      ? 0
+      : plane.roll * CAMERA.horizonRollRatio;
 
   if (snap) {
     cam.yaw = targetYaw;
@@ -63,12 +65,14 @@ export function updateCamera(cam, plane, world, dt, snap = false) {
   }
 
   const speedPull = clamp((plane.speed - 45) * 0.08, -2.5, 4.5);
-  const dist = plane.landedStopped ? 21.5 : CAMERA.followDist + speedPull;
-  const height = plane.landedStopped
-    ? 5.9
-    : plane.onGround
-      ? 5.6
-      : CAMERA.followHeight + clamp(-plane.pitch * 3.5, -1.6, 2.2);
+  const dist = cam.cockpit ? -2.4 : plane.landedStopped ? 21.5 : CAMERA.followDist + speedPull;
+  const height = cam.cockpit
+    ? 1.3
+    : plane.landedStopped
+      ? 5.9
+      : plane.onGround
+        ? 5.6
+        : CAMERA.followHeight + clamp(-plane.pitch * 3.5, -1.6, 2.2);
 
   const sinY = Math.sin(cam.yaw);
   const cosY = Math.cos(cam.yaw);
@@ -82,14 +86,20 @@ export function updateCamera(cam, plane, world, dt, snap = false) {
     cam.y = desiredY;
     cam.z = desiredZ;
   } else {
-    const posRate = Math.min(1, 10.5 * dt);
+    const posRate = Math.min(1, (cam.cockpit ? 16 : 10.5) * dt);
     cam.x += (desiredX - cam.x) * posRate;
     cam.y += (desiredY - cam.y) * posRate;
     cam.z += (desiredZ - cam.z) * posRate;
   }
+
+  cam.trauma = Math.max(0, (cam.trauma || 0) - dt * 1.5);
+  if (cam.trauma > 0.01) {
+    const sh = cam.trauma * cam.trauma;
+    cam.x += Math.sin(world.time * 39.7) * sh * 0.55;
+    cam.y += Math.sin(world.time * 51.3 + 1.7) * sh * 0.4;
+  }
 }
 
-/** Build right-handed camera basis vectors and focal length for current viewport. */
 function buildCameraTransform(cam, width, height) {
   const focal = (height * 0.5) / Math.tan(((CAMERA.fovDegrees * 0.5) * Math.PI) / 180);
   const cosY = Math.cos(cam.yaw);
@@ -137,7 +147,6 @@ function buildCameraTransform(cam, width, height) {
   };
 }
 
-/** Transform world point into camera space. */
 function toCameraSpace(t, wx, wy, wz) {
   const dx = wx - t.x;
   const dy = wy - t.y;
@@ -149,7 +158,6 @@ function toCameraSpace(t, wx, wy, wz) {
   };
 }
 
-/** Project a world point to 2D canvas coordinates; returns null if behind near plane. */
 function projectPoint(t, wx, wy, wz) {
   const p = toCameraSpace(t, wx, wy, wz);
   if (p.z <= CAMERA.nearClip) return null;
@@ -162,7 +170,6 @@ function projectPoint(t, wx, wy, wz) {
   };
 }
 
-/** Sutherland-Hodgman polygon clip against camera near plane (z >= nearClip), then project to 2D. */
 function projectPolygon(t, worldVerts, nearClip = CAMERA.nearClip) {
   const camVerts = [];
   for (let i = 0; i < worldVerts.length; i += 1) {
@@ -232,7 +239,6 @@ function drawProjectedPoly(ctx, proj, fill, stroke = null, lineWidth = 1) {
   }
 }
 
-/** Paint sky dome, tilted sea plane, horizon atmospheric glow, sun disc, glare, and ocean shimmer. */
 function drawSkyAndOcean(ctx, t, world, palette) {
   const diag = Math.hypot(t.width, t.height) * 1.45;
   const horizonLocalY = Math.tan(t.pitch) * t.focal;
@@ -241,7 +247,6 @@ function drawSkyAndOcean(ctx, t, world, palette) {
   ctx.translate(t.cx, t.cy);
   ctx.rotate(-t.roll);
 
-  // Sky gradient above horizon
   const skyGrad = ctx.createLinearGradient(0, horizonLocalY - diag * 0.58, 0, horizonLocalY);
   skyGrad.addColorStop(0, palette.skyTop);
   skyGrad.addColorStop(0.58, palette.skyMid);
@@ -249,7 +254,6 @@ function drawSkyAndOcean(ctx, t, world, palette) {
   ctx.fillStyle = skyGrad;
   ctx.fillRect(-diag, -diag, diag * 2, horizonLocalY + diag + 2);
 
-  // Ocean gradient below horizon
   const seaGrad = ctx.createLinearGradient(0, horizonLocalY, 0, horizonLocalY + diag * 0.58);
   seaGrad.addColorStop(0, palette.seaFar);
   seaGrad.addColorStop(0.32, palette.seaMid);
@@ -257,7 +261,6 @@ function drawSkyAndOcean(ctx, t, world, palette) {
   ctx.fillStyle = seaGrad;
   ctx.fillRect(-diag, horizonLocalY, diag * 2, diag);
 
-  // Soft horizon atmospheric haze seam
   const hazeGrad = ctx.createLinearGradient(0, horizonLocalY - 42, 0, horizonLocalY + 30);
   hazeGrad.addColorStop(0, 'rgba(255,255,255,0)');
   hazeGrad.addColorStop(0.55, palette.hazeColor);
@@ -267,7 +270,6 @@ function drawSkyAndOcean(ctx, t, world, palette) {
 
   ctx.restore();
 
-  // Sun disc + corona + ocean sun glitter column
   const sd = palette.sunDir;
   const sunWorldX = t.x + sd.x * 2600;
   const sunWorldY = t.y + sd.y * 2600;
@@ -286,7 +288,6 @@ function drawSkyAndOcean(ctx, t, world, palette) {
     ctx.arc(sunProj.sx, sunProj.sy, glowR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle hexagonal/circular lens flare beads along sun-to-center axis
     const vx = t.cx - sunProj.sx;
     const vy = t.cy - sunProj.sy;
     const flares = [
@@ -305,7 +306,6 @@ function drawSkyAndOcean(ctx, t, world, palette) {
     ctx.globalAlpha = 1;
   }
 
-  // Sun specular shimmer sparkles dancing on the sea surface
   const sunAz = Math.atan2(sd.x, sd.z);
   const sinAz = Math.sin(sunAz);
   const cosAz = Math.cos(sunAz);
@@ -322,7 +322,6 @@ function drawSkyAndOcean(ctx, t, world, palette) {
     ctx.fillRect(sp.sx - rw * 0.5, sp.sy - rh * 0.5, rw, rh);
   }
 
-  // Perspective ocean wave swells around the plane for crisp speed & height perception
   const gridStep = 135;
   const baseGx = Math.floor(t.x / gridStep) * gridStep;
   const baseGz = Math.floor(t.z / gridStep) * gridStep;
@@ -348,7 +347,6 @@ function drawSkyAndOcean(ctx, t, world, palette) {
   ctx.globalAlpha = 1;
 }
 
-/** Draw projected dark cloud shadows on the ocean surface. */
 function drawCloudShadows(ctx, t, world, palette) {
   const sd = palette.sunDir;
   const shadowScale = 1 / Math.max(0.28, sd.y);
@@ -381,7 +379,6 @@ function drawCloudShadows(ctx, t, world, palette) {
   ctx.globalAlpha = 1;
 }
 
-/** Shade an island terrain facet using directional sun Lambertian lighting + horizon fog. */
 function facetColor(facet, dist, palette, isStorm) {
   const sd = palette.sunDir;
   const dot = clamp(facet.nx * sd.x + facet.ny * sd.y + facet.nz * sd.z, 0, 1);
@@ -409,20 +406,17 @@ function facetColor(facet, dist, palette, isStorm) {
   return mixRgb(lit, fogTarget, fogT);
 }
 
-/** Render a single 3D faceted island: turquoise reef, surf ring, hills, and stylized trees. */
 function drawIsland(ctx, t, island, world, palette) {
   const isStorm = world.mission.weather === 'storm';
   const distToCam = Math.hypot(island.x - t.x, island.z - t.z);
   if (distToCam > CAMERA.farClip + island.boundingRadius) return;
 
-  // Shallow turquoise lagoon shelf + surf foam edge
   const lagoonProj = projectPolygon(t, island.lagoonRing);
   if (lagoonProj) {
     const lagoonColor = isStorm ? 'rgba(34, 106, 118, 0.72)' : 'rgba(56, 198, 206, 0.76)';
     drawProjectedPoly(ctx, lagoonProj, lagoonColor);
   }
 
-  // Animated white surf ring along the shoreline
   const beachBaseProj = projectPolygon(t, island.beachRing);
   if (beachBaseProj) {
     const surfPulse = 0.45 + 0.25 * Math.sin(world.time * 2.4 + island.x * 0.02);
@@ -435,7 +429,6 @@ function drawIsland(ctx, t, island, world, palette) {
     );
   }
 
-  // Sort terrain facets back-to-front relative to camera
   const ordered = [];
   for (let i = 0; i < island.facets.length; i += 1) {
     const f = island.facets[i];
@@ -452,7 +445,6 @@ function drawIsland(ctx, t, island, world, palette) {
     drawProjectedPoly(ctx, poly, color, color, 0.65);
   }
 
-  // Stylized palm / coastal trees on nearby islands
   if (distToCam < 1650) {
     const treeSort = [];
     for (let i = 0; i < island.trees.length; i += 1) {
@@ -475,13 +467,11 @@ function drawIsland(ctx, t, island, world, palette) {
       ctx.lineTo(top.sx, top.sy);
       ctx.stroke();
 
-      // Shaded canopy bottom
       ctx.fillStyle = isStorm ? '#244b39' : '#2d7a47';
       ctx.beginPath();
       ctx.arc(top.sx, top.sy + crownR * 0.14, crownR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Sunlit upper canopy crown
       ctx.fillStyle = isStorm ? '#3c6e4e' : '#53b35e';
       ctx.beginPath();
       ctx.arc(top.sx - crownR * 0.16, top.sy - crownR * 0.16, crownR * 0.78, 0, Math.PI * 2);
@@ -490,7 +480,6 @@ function drawIsland(ctx, t, island, world, palette) {
   }
 }
 
-/** Render a 3D wireframe-free shaded box building (hangar, control tower). */
 function drawBoxBuilding(ctx, t, center, w, d, h, heading, roofColor, wallLit, wallDark) {
   const cosH = Math.cos(heading);
   const sinH = Math.sin(heading);
@@ -533,36 +522,30 @@ function drawBoxBuilding(ctx, t, center, w, d, h, heading, roofColor, wallLit, w
   }
 }
 
-/** Render coastal runway, markings, PAPI glide lights, hangar, tower, windsock, and lighthouse. */
 function drawRunwayAndStructures(ctx, t, world, plane) {
   const rw = world.runway;
   const isStorm = world.mission.weather === 'storm';
 
-  // Gravel shoulder apron
   const shoulder = projectPolygon(t, rw.shoulderCorners);
   if (shoulder) {
     drawProjectedPoly(ctx, shoulder, isStorm ? '#6e726b' : '#b7aa86');
   }
 
-  // Dark weathered asphalt deck
   const deck = projectPolygon(t, rw.corners);
   if (deck) {
     drawProjectedPoly(ctx, deck, isStorm ? '#232a36' : '#313946', '#d8e2eb', 1.2);
   }
 
-  // White piano-key threshold markings
   for (let i = 0; i < rw.thresholdBars.length; i += 1) {
     const bar = projectPolygon(t, rw.thresholdBars[i]);
     if (bar) drawProjectedPoly(ctx, bar, 'rgba(246, 250, 255, 0.92)');
   }
 
-  // Dashed centerline
   for (let i = 0; i < rw.dashes.length; i += 1) {
     const dash = projectPolygon(t, rw.dashes[i]);
     if (dash) drawProjectedPoly(ctx, dash, 'rgba(255, 245, 206, 0.88)');
   }
 
-  // Runway edge & threshold beacons (extra bright in storm dusk)
   for (let i = 0; i < rw.edgeLights.length; i += 1) {
     const light = rw.edgeLights[i];
     const p = projectPoint(t, light.pos.x, light.pos.y, light.pos.z);
@@ -582,7 +565,6 @@ function drawRunwayAndStructures(ctx, t, world, plane) {
   }
   ctx.globalAlpha = 1;
 
-  // Authentic PAPI glide-slope lights (2 white + 2 red = perfect 4.5 deg glide slope!)
   const distToThresh = Math.max(
     10,
     Math.hypot(plane.x - rw.thresholdPos.x, plane.z - rw.thresholdPos.z),
@@ -605,14 +587,12 @@ function drawRunwayAndStructures(ctx, t, world, plane) {
     ctx.fill();
   }
 
-  // Coastal structures (hangar, control tower, fluttering windsock, red-and-white lighthouse)
   for (let i = 0; i < rw.structures.length; i += 1) {
     const st = rw.structures[i];
     if (st.kind === 'hangar') {
       drawBoxBuilding(ctx, t, st.pos, st.width, st.depth, st.height, st.heading, '#d95341', '#f3ede2', '#c8c0b4');
     } else if (st.kind === 'tower') {
       drawBoxBuilding(ctx, t, st.pos, st.width, st.depth, st.height, st.heading, '#435870', '#e6edf4', '#b4c2d1');
-      // Control cab glass band
       const cabPos = { x: st.pos.x, y: st.pos.y + st.height - 5.5, z: st.pos.z };
       drawBoxBuilding(ctx, t, cabPos, st.width + 2.5, st.depth + 2.5, 4.2, st.heading, '#2c3d50', '#63c8eb', '#3b96bd');
     } else if (st.kind === 'windsock') {
@@ -667,7 +647,6 @@ function drawRunwayAndStructures(ctx, t, world, plane) {
           ctx.closePath();
           ctx.fill();
         }
-        // Rotating warm lighthouse beacon
         const pulse = 0.55 + 0.45 * Math.sin(world.time * 3.1);
         ctx.fillStyle = `rgba(255, 232, 140, ${(0.35 + pulse * 0.4).toFixed(2)})`;
         ctx.beginPath();
@@ -682,24 +661,20 @@ function drawRunwayAndStructures(ctx, t, world, plane) {
   }
 }
 
-/** Draw tiny coastal sailboats on the open sea for scale and atmosphere. */
 function drawSailboats(ctx, t, world) {
   for (let i = 0; i < world.boats.length; i += 1) {
     const b = world.boats[i];
     const p = projectPoint(t, b.x, 0.5, b.z);
     if (!p || p.z > 1500) continue;
     const s = clamp(p.scale * 4.2, 1.5, 16);
-    // Wake
     ctx.strokeStyle = 'rgba(225, 250, 255, 0.45)';
     ctx.lineWidth = Math.max(1, s * 0.16);
     ctx.beginPath();
     ctx.moveTo(p.sx, p.sy);
     ctx.lineTo(p.sx - s * 1.4, p.sy + s * 0.45);
     ctx.stroke();
-    // Hull
     ctx.fillStyle = '#2d3b4e';
     ctx.fillRect(p.sx - s * 0.6, p.sy - s * 0.18, s * 1.2, s * 0.34);
-    // Triangular sail
     ctx.fillStyle = b.sailColor;
     ctx.beginPath();
     ctx.moveTo(p.sx, p.sy - s * 1.65);
@@ -710,7 +685,6 @@ function drawSailboats(ctx, t, world) {
   }
 }
 
-/** Render layered volumetric 3D clouds sorted back-to-front with painterly soft silhouettes. */
 function drawClouds(ctx, t, world, palette) {
   const projected = [];
   for (let i = 0; i < world.clouds.length; i += 1) {
@@ -724,7 +698,6 @@ function drawClouds(ctx, t, world, palette) {
   for (let i = 0; i < projected.length; i += 1) {
     const c = projected[i].c;
     const alpha = clamp(1 - projected[i].z / (CAMERA.farClip + 200), 0.2, 0.88);
-    // First pass: soft shaded underside puffs
     ctx.fillStyle = palette.cloudShade;
     ctx.globalAlpha = alpha * 0.56;
     for (let p = 0; p < c.puffs.length; p += 1) {
@@ -737,7 +710,6 @@ function drawClouds(ctx, t, world, palette) {
       ctx.ellipse(sp.sx, sp.sy + r * 0.14, r * 1.18, r * 0.58, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Second pass: luminous sunlit cloud crowns merged cleanly into one bright cloud body
     ctx.fillStyle = palette.cloudLight;
     ctx.globalAlpha = alpha * 0.84;
     for (let p = 0; p < c.puffs.length; p += 1) {
@@ -754,7 +726,6 @@ function drawClouds(ctx, t, world, palette) {
   ctx.globalAlpha = 1;
 }
 
-/** Render glowing 3D perspective target rings with animated energy halo and distance tag. */
 function drawTargetRings(ctx, t, world, plane) {
   const activeRing = world.rings.find((r) => !r.cleared) || null;
   const visible = [];
@@ -790,7 +761,6 @@ function drawTargetRings(ctx, t, world, plane) {
 
     const strokeW = clamp((isActive ? 4.2 : 2.6) * center.scale * 0.85, 2.2, 16);
 
-    // Subtle glowing translucent portal sheen inside the active ring
     ctx.beginPath();
     ctx.moveTo(pts[0].sx, pts[0].sy);
     for (let s = 1; s < pts.length; s += 1) ctx.lineTo(pts[s].sx, pts[s].sy);
@@ -800,22 +770,18 @@ function drawTargetRings(ctx, t, world, plane) {
       ctx.fillStyle = `rgba(255, 214, 96, ${(0.09 + pulse * 0.06).toFixed(3)})`;
       ctx.fill();
 
-      // Outer radiant halo
       ctx.strokeStyle = `rgba(255, 186, 56, ${(0.34 + pulse * 0.22).toFixed(3)})`;
       ctx.lineWidth = strokeW * 2.35;
       ctx.stroke();
 
-      // Core bright gold torus rim
       ctx.strokeStyle = '#ffdf6b';
       ctx.lineWidth = strokeW;
       ctx.stroke();
 
-      // Inner electric cyan highlight
       ctx.strokeStyle = '#79f4ff';
       ctx.lineWidth = Math.max(1.4, strokeW * 0.34);
       ctx.stroke();
 
-      // 4 glowing beacon nodes at N/E/S/W of the ring
       for (let q = 0; q < 4; q += 1) {
         const pt = pts[Math.floor((q / 4) * pts.length)];
         ctx.fillStyle = '#ffffff';
@@ -824,7 +790,6 @@ function drawTargetRings(ctx, t, world, plane) {
         ctx.fill();
       }
 
-      // Clean floating waypoint callout above active ring
       const distMeters = Math.round(Math.hypot(ring.x - plane.x, ring.y - plane.y, ring.z - plane.z));
       const topPt = projectPoint(t, ring.x, ring.y + ring.radius + 7, ring.z);
       if (topPt && topPt.sy > 74 && topPt.sy < t.height - 80) {
@@ -853,9 +818,7 @@ function drawTargetRings(ctx, t, world, plane) {
   }
 }
 
-/** Draw wingtip trails and ring/smoke particles. */
 function drawTrailsAndParticles(ctx, t, world, plane) {
-  // Smooth wingtip vapor ribbons
   for (let side = 0; side < 2; side += 1) {
     const trail = plane.wingtipTrails[side];
     if (trail.length < 2) continue;
@@ -873,7 +836,6 @@ function drawTrailsAndParticles(ctx, t, world, plane) {
     }
   }
 
-  // Particles
   for (let i = 0; i < world.particles.length; i += 1) {
     const pt = world.particles[i];
     const sp = projectPoint(t, pt.x, pt.y, pt.z);
@@ -888,7 +850,6 @@ function drawTrailsAndParticles(ctx, t, world, plane) {
   ctx.globalAlpha = 1;
 }
 
-/** Project crisp ground shadow directly under the aircraft for landing height judgement. */
 function drawPlaneShadow(ctx, t, plane) {
   const agl = Math.max(0, plane.y - plane.groundHeight);
   if (agl > 190) return;
@@ -926,10 +887,6 @@ function drawPlaneShadow(ctx, t, plane) {
   }
 }
 
-/**
- * Draw the articulated 3D Kestrel-4 Bush Courier aircraft in chase view.
- * Every control surface (ailerons, elevator, spinning prop, nav lights, landing gear) animates live.
- */
 function drawAircraft(ctx, t, plane, world) {
   const cosY = Math.cos(plane.yaw);
   const sinY = Math.sin(plane.yaw);
@@ -938,17 +895,13 @@ function drawAircraft(ctx, t, plane, world) {
   const cosR = Math.cos(plane.roll);
   const sinR = Math.sin(plane.roll);
 
-  // Transform aircraft-local point (lx = right, ly = up, lz = forward) to world coordinates
   function toWorld(lx, ly, lz) {
-    // 1. Roll around forward Z axis (roll > 0 drops right wing -> ly decreases for lx > 0)
     const rx = lx * cosR + ly * sinR;
     const ry = -lx * sinR + ly * cosR;
     const rz = lz;
-    // 2. Pitch around right X axis (pitch > 0 lifts nose -> ly increases for lz > 0)
     const px = rx;
     const py = ry * cosP + rz * sinP;
     const pz = -ry * sinP + rz * cosP;
-    // 3. Yaw around world up Y axis
     return {
       x: plane.x + px * cosY + pz * sinY,
       y: plane.y + py,
@@ -968,7 +921,6 @@ function drawAircraft(ctx, t, plane, world) {
     if (proj) polys.push({ proj, fill, stroke, lw });
   }
 
-  // Palette for Kestrel-4 Bush Courier: warm ivory, coral-vermilion livery, navy stripe, tinted canopy
   const ivoryTop = '#f8f5ec';
   const ivorySide = '#e2ddd0';
   const coralBright = '#e6503a';
@@ -977,45 +929,36 @@ function drawAircraft(ctx, t, plane, world) {
   const bellyShade = '#8f9cac';
   const glassTint = '#5bc0eb';
 
-  // Nose cowling & tapered fuselage
   addQuad([-0.75, 0.72, 4.4], [0.75, 0.72, 4.4], [0.95, 0.92, 1.6], [-0.95, 0.92, 1.6], coralBright);
   addQuad([-0.75, -0.58, 4.4], [0.75, -0.58, 4.4], [0.92, -0.74, 1.6], [-0.92, -0.74, 1.6], coralDark);
   addQuad([-0.75, 0.72, 4.4], [-0.95, 0.92, 1.6], [-0.92, -0.74, 1.6], [-0.75, -0.58, 4.4], coralDark);
   addQuad([0.75, 0.72, 4.4], [0.95, 0.92, 1.6], [0.92, -0.74, 1.6], [0.75, -0.58, 4.4], coralBright);
 
-  // Main cabin & tapering tail boom
   addQuad([-0.95, 0.92, 1.6], [0.95, 0.92, 1.6], [0.78, 0.85, -1.6], [-0.78, 0.85, -1.6], ivoryTop);
   addQuad([-0.78, 0.85, -1.6], [0.78, 0.85, -1.6], [0.34, 0.42, -6.1], [-0.34, 0.42, -6.1], ivoryTop);
   addQuad([-0.92, -0.74, 1.6], [0.92, -0.74, 1.6], [0.68, -0.68, -1.6], [-0.68, -0.68, -1.6], bellyShade);
   addQuad([-0.68, -0.68, -1.6], [0.68, -0.68, -1.6], [0.28, -0.22, -6.1], [-0.28, -0.22, -6.1], bellyShade);
 
-  // Left & Right fuselage sides + navy racing stripe
   addQuad([-0.95, 0.92, 1.6], [-0.78, 0.85, -1.6], [-0.68, -0.68, -1.6], [-0.92, -0.74, 1.6], ivorySide);
   addQuad([0.95, 0.92, 1.6], [0.78, 0.85, -1.6], [0.68, -0.68, -1.6], [0.92, -0.74, 1.6], ivoryTop);
   addQuad([-0.78, 0.85, -1.6], [-0.34, 0.42, -6.1], [-0.28, -0.22, -6.1], [-0.68, -0.68, -1.6], ivorySide);
   addQuad([0.78, 0.85, -1.6], [0.34, 0.42, -6.1], [0.28, -0.22, -6.1], [0.68, -0.68, -1.6], ivoryTop);
-  // Racing stripe accent along tail
   addQuad([-0.82, 0.25, -1.4], [-0.33, 0.14, -5.9], [-0.31, -0.05, -5.9], [-0.78, -0.04, -1.4], navyTrim, null);
   addQuad([0.82, 0.25, -1.4], [0.33, 0.14, -5.9], [0.31, -0.05, -5.9], [0.78, -0.04, -1.4], navyTrim, null);
 
-  // Cockpit canopy (sloped windshield + rear greenhouse)
   addQuad([-0.74, 0.92, 1.65], [0.74, 0.92, 1.65], [0.64, 1.52, 0.45], [-0.64, 1.52, 0.45], glassTint, '#1d364d', 1.1);
   addQuad([-0.64, 1.52, 0.45], [0.64, 1.52, 0.45], [0.58, 1.38, -1.15], [-0.58, 1.38, -1.15], '#3d8cb3', '#1d364d', 1.0);
   addQuad([-0.74, 0.92, 1.65], [-0.64, 1.52, 0.45], [-0.58, 1.38, -1.15], [-0.78, 0.85, -1.5], '#439dc7', '#1d364d', 0.9);
   addQuad([0.74, 0.92, 1.65], [0.64, 1.52, 0.45], [0.58, 1.38, -1.15], [0.78, 0.85, -1.5], '#6bd0f5', '#1d364d', 0.9);
 
-  // High-mounted main wings (inner ivory + coral outer tips)
   const wingY = 1.32;
   addQuad([-5.8, wingY + 0.18, 1.15], [-0.55, wingY, 1.35], [-0.55, wingY, -1.15], [-5.8, wingY + 0.18, -0.82], ivoryTop);
   addQuad([0.55, wingY, 1.35], [5.8, wingY + 0.18, 1.15], [5.8, wingY + 0.18, -0.82], [0.55, wingY, -1.15], ivoryTop);
-  // Coral wingtips
   addQuad([-7.55, wingY + 0.25, 0.92], [-5.8, wingY + 0.18, 1.15], [-5.8, wingY + 0.18, -0.82], [-7.4, wingY + 0.25, -0.66], coralBright);
   addQuad([5.8, wingY + 0.18, 1.15], [7.55, wingY + 0.25, 0.92], [7.4, wingY + 0.25, -0.66], [5.8, wingY + 0.18, -0.82], coralBright);
-  // Wing top accent stripes
   addQuad([-4.6, wingY + 0.16, 0.82], [-3.7, wingY + 0.13, 0.88], [-3.7, wingY + 0.13, -0.78], [-4.6, wingY + 0.16, -0.72], navyTrim, null);
   addQuad([3.7, wingY + 0.13, 0.88], [4.6, wingY + 0.16, 0.82], [4.6, wingY + 0.16, -0.72], [3.7, wingY + 0.13, -0.78], navyTrim, null);
 
-  // Articulated ailerons / airbrake flaps deflecting visibly with pilot control inputs
   const ailDeflect = plane.aileronInput * 0.42;
   const flapDrop = plane.airbrake ? -0.42 : 0;
   addQuad(
@@ -1033,7 +976,6 @@ function drawAircraft(ctx, t, plane, world) {
     plane.airbrake ? '#ff9f40' : coralDark,
   );
 
-  // Horizontal tailplane + articulated elevator
   const elevDeflect = -plane.elevatorInput * 0.36;
   addQuad([-2.95, 0.56, -5.25], [2.95, 0.56, -5.25], [2.7, 0.56, -6.28], [-2.7, 0.56, -6.28], ivoryTop);
   addQuad(
@@ -1044,14 +986,12 @@ function drawAircraft(ctx, t, plane, world) {
     coralBright,
   );
 
-  // Sculpted 3D vertical tail fin (dual angled sides + navy top flash for solid depth from chase view)
   addQuad([-0.14, 0.42, -4.4], [-0.08, 0.38, -6.35], [-0.03, 2.75, -6.55], [-0.04, 2.58, -5.45], coralDark, '#223348', 1.0);
   addQuad([0.14, 0.42, -4.4], [0.08, 0.38, -6.35], [0.03, 2.75, -6.55], [0.04, 2.58, -5.45], coralBright, '#223348', 1.0);
   addQuad([-0.08, 0.38, -6.35], [0.08, 0.38, -6.35], [0.03, 2.75, -6.55], [-0.03, 2.75, -6.55], '#f8f5ec', '#223348', 0.9);
   addTri([-0.045, 2.58, -5.45], [-0.035, 2.75, -6.55], [-0.045, 1.92, -6.42], navyTrim, null);
   addTri([0.045, 2.58, -5.45], [0.035, 2.75, -6.55], [0.045, 1.92, -6.42], navyTrim, null);
 
-  // Nose spinner cone + 3D depth-sorted spinning propeller disc & blades at nose (lz = 4.65)
   addTri([-0.42, 0.08, 4.45], [0.42, 0.08, 4.45], [0, 0.08, 5.18], '#f8f5ec');
   const propDiscVerts = [];
   for (let s = 0; s < 12; s += 1) {
@@ -1067,7 +1007,6 @@ function drawAircraft(ctx, t, plane, world) {
       lw: 1.2,
     });
   }
-  // Dual spinning propeller blades in 3D nose plane
   for (let b = 0; b < 2; b += 1) {
     const a = plane.propAngle + b * Math.PI;
     const ca = Math.cos(a);
@@ -1084,10 +1023,8 @@ function drawAircraft(ctx, t, plane, world) {
     );
   }
 
-  // Sort aircraft polygons back-to-front relative to camera
   polys.sort((a, b) => b.proj.avgZ - a.proj.avgZ);
 
-  // Draw wing struts & fixed bush landing gear first (underneath fuselage/wings)
   const strutPairs = [
     [[-0.86, -0.58, 0.45], [-3.8, wingY + 0.1, 0.25]],
     [[0.86, -0.58, 0.45], [3.8, wingY + 0.1, 0.25]],
@@ -1108,7 +1045,6 @@ function drawAircraft(ctx, t, plane, world) {
     ctx.stroke();
   }
 
-  // Bush tires
   const wheels = [
     [-1.55, -1.65, 0.65, 0.56],
     [1.55, -1.65, 0.65, 0.56],
@@ -1129,12 +1065,10 @@ function drawAircraft(ctx, t, plane, world) {
     ctx.fill();
   }
 
-  // Draw sorted solid fuselage, wing, canopy, prop, and tail facets
   for (let i = 0; i < polys.length; i += 1) {
     drawProjectedPoly(ctx, polys[i].proj, polys[i].fill, polys[i].stroke, polys[i].lw);
   }
 
-  // Glowing wingtip navigation beacons (Port = Red, Starboard = Emerald Green) + Tail strobe
   const navLights = [
     { pos: [-7.5, wingY + 0.25, 0.25], color: '#ff3b47', glow: 'rgba(255, 59, 71, 0.42)', on: true },
     { pos: [7.5, wingY + 0.25, 0.25], color: '#2dff8b', glow: 'rgba(45, 255, 139, 0.42)', on: true },
@@ -1162,9 +1096,7 @@ function drawAircraft(ctx, t, plane, world) {
   }
 }
 
-/** Speed lines, storm rain streaks, and hull damage flash overlay. */
 function drawAtmosphericEffects(ctx, width, height, plane, world, palette) {
-  // Subtle peripheral airspeed streak lines at brisk speeds
   const speedRatio = clamp((plane.speed - 50) / 42, 0, 1);
   if (speedRatio > 0.08 && !plane.onGround) {
     ctx.save();
@@ -1184,7 +1116,6 @@ function drawAtmosphericEffects(ctx, width, height, plane, world, palette) {
     ctx.restore();
   }
 
-  // Storm rain & wind streaks in Mission 3
   if (palette.rainIntensity > 0) {
     ctx.save();
     ctx.strokeStyle = 'rgba(218, 232, 246, 0.32)';
@@ -1234,7 +1165,6 @@ export function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-/** Render complete 3D chase-view world + aircraft scene onto the canvas. */
 export function renderWorldScene(ctx, width, height, world, plane, cam) {
   const palette = WEATHER_PALETTES[world.mission.weather] || WEATHER_PALETTES.morning;
   const t = buildCameraTransform(cam, width, height);
@@ -1242,7 +1172,6 @@ export function renderWorldScene(ctx, width, height, world, plane, cam) {
   drawSkyAndOcean(ctx, t, world, palette);
   drawCloudShadows(ctx, t, world, palette);
 
-  // Sort islands back-to-front; draw runway & island structures right after the runway island
   const sortedIslands = world.islands
     .map((isl) => ({ isl, dSq: (isl.x - t.x) ** 2 + (isl.z - t.z) ** 2 }))
     .sort((a, b) => b.dSq - a.dSq);
@@ -1260,7 +1189,7 @@ export function renderWorldScene(ctx, width, height, world, plane, cam) {
   drawTargetRings(ctx, t, world, plane);
   drawPlaneShadow(ctx, t, plane);
   drawTrailsAndParticles(ctx, t, world, plane);
-  drawAircraft(ctx, t, plane, world);
+  if (!cam.cockpit) drawAircraft(ctx, t, plane, world);
   drawAtmosphericEffects(ctx, width, height, plane, world, palette);
 
   return t;

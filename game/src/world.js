@@ -1,5 +1,3 @@
-// Procedural archipelago generator: islands with 3D faceted terrain, beaches, reefs, trees,
-// coastal lighthouse, runway airstrip with PAPI lights, volumetric cloud clusters, and mission rings.
 
 import { WORLD } from './config.js';
 import { createRng } from './random.js';
@@ -11,7 +9,6 @@ function normalizeAngle(rad) {
   return a;
 }
 
-/** Build a single faceted island with lagoon, beach, terraced green slopes, peak, and trees. */
 function buildIsland(rng, cx, cz, radius, maxHeight, options = {}) {
   const sectors = options.sectors || 14;
   const lobes = [];
@@ -76,28 +73,23 @@ function buildIsland(rng, cx, cz, radius, maxHeight, options = {}) {
     ridgeRing.push(localPoint(angle, 0.42, ridgeY));
   }
 
-  // Precompute shaded low-poly facets (triangles/quads) for fast 3D rendering.
   const facets = [];
   for (let i = 0; i < sectors; i += 1) {
     const j = (i + 1) % sectors;
-    // Beach band
     facets.push({
       kind: 'beach',
       verts: [beachRing[i], beachRing[j], midRing[j], midRing[i]],
     });
-    // Lower lush vegetation band
     facets.push({
       kind: 'grass',
       verts: [midRing[i], midRing[j], ridgeRing[j], ridgeRing[i]],
     });
-    // Upper ridge / rocky peak
     facets.push({
       kind: maxHeight > 52 ? 'rock' : 'highland',
       verts: [ridgeRing[i], ridgeRing[j], peak],
     });
   }
 
-  // Compute unit normals and centers for Lambert shading and depth sorting.
   for (let i = 0; i < facets.length; i += 1) {
     const f = facets[i];
     const v0 = f.verts[0];
@@ -134,7 +126,6 @@ function buildIsland(rng, cx, cz, radius, maxHeight, options = {}) {
     f.cz = sz / f.verts.length;
   }
 
-  // Populate stylized island trees outside any flat runway zone.
   const trees = [];
   const treeCount = options.isRunwayIsland ? 14 : Math.min(22, Math.floor(radius / 12));
   for (let i = 0; i < treeCount; i += 1) {
@@ -176,7 +167,6 @@ function buildIsland(rng, cx, cz, radius, maxHeight, options = {}) {
   };
 }
 
-/** Create the main coastal airstrip, PAPI glide lights, hangar, control tower, and lighthouse. */
 function buildRunway(cx, cz, heading, name) {
   const sinH = Math.sin(heading);
   const cosH = Math.cos(heading);
@@ -206,7 +196,6 @@ function buildRunway(cx, cz, heading, name) {
     toWorld(-halfW - 8, halfL + 12, -0.15),
   ];
 
-  // Centerline dashes
   const dashes = [];
   for (let along = -halfL + 42; along <= halfL - 52; along += 34) {
     dashes.push([
@@ -217,7 +206,6 @@ function buildRunway(cx, cz, heading, name) {
     ]);
   }
 
-  // Threshold piano-key bars on both ends
   const thresholdBars = [];
   for (const endSign of [-1, 1]) {
     const baseAlong = endSign * (halfL - 22);
@@ -233,7 +221,6 @@ function buildRunway(cx, cz, heading, name) {
     }
   }
 
-  // Runway edge lights
   const edgeLights = [];
   for (let along = -halfL; along <= halfL; along += 42) {
     const isEnd = Math.abs(along) >= halfL - 5;
@@ -249,12 +236,11 @@ function buildRunway(cx, cz, heading, name) {
     });
   }
 
-  // 4 PAPI glide-slope indicator lights beside the approach threshold
   const papiLights = [];
   for (let i = 0; i < 4; i += 1) {
     papiLights.push({
       pos: toWorld(-halfW - 14 - i * 5.2, -halfL + 52, 1.3),
-      thresholdAngleDeg: 3.1 + i * 0.75, // outer lights turn red as you drop below glideslope
+      thresholdAngleDeg: 3.1 + i * 0.75,
     });
   }
 
@@ -310,13 +296,11 @@ function buildRunway(cx, cz, heading, name) {
   };
 }
 
-/** Generate mission-specific ring courses integrated directly with the archipelago & runway. */
 function buildMissionCourse(mission, rng) {
   const rings = [];
   let runwayCenter = { x: 40, z: 640 };
 
   if (mission.id === 'ring-run') {
-    // Sweeping coastal archipelago slalom; runway island is visible ahead-right from start!
     const waypoints = [
       { x: 18, y: 102, z: 135, yaw: 0.08 },
       { x: 145, y: 92, z: 455, yaw: 0.42 },
@@ -340,7 +324,6 @@ function buildMissionCourse(mission, rng) {
       });
     }
   } else if (mission.id === 'island-hop') {
-    // Scenic final approach corridor straight into Kestrel Atoll Runway.
     runwayCenter = { x: 0, z: 760 };
     const waypoints = [
       { x: -16, y: 112, z: 45, yaw: 0.05 },
@@ -359,8 +342,49 @@ function buildMissionCourse(mission, rng) {
         pulsePhase: i * 1.1,
       });
     }
+  } else if (mission.id === 'ridge-rescue') {
+    runwayCenter = { x: -40, z: 820 };
+    const waypoints = [
+      { x: -52, y: 128, z: -40, yaw: 0.1 },
+      { x: -95, y: 92, z: 330, yaw: -0.3 },
+      { x: -42, y: 48, z: 600, yaw: 0.05 },
+    ];
+    for (let i = 0; i < waypoints.length; i += 1) {
+      const wp = waypoints[i];
+      rings.push({
+        id: i + 1,
+        x: wp.x,
+        y: wp.y,
+        z: wp.z,
+        yaw: wp.yaw,
+        radius: WORLD.ringRadius + 2,
+        cleared: false,
+        pulsePhase: i * 1.1,
+      });
+    }
+  } else if (mission.id === 'wildfire-scoop') {
+    runwayCenter = { x: 55, z: 1140 };
+    const waypoints = [
+      { x: -30, y: 62, z: 30, yaw: 0.2 },
+      { x: 90, y: 58, z: 300, yaw: 0.4 },
+      { x: 170, y: 64, z: 560, yaw: -0.3 },
+      { x: 120, y: 70, z: 800, yaw: -0.15 },
+      { x: 58, y: 52, z: 940, yaw: 0.04 },
+    ];
+    for (let i = 0; i < waypoints.length; i += 1) {
+      const wp = waypoints[i];
+      rings.push({
+        id: i + 1,
+        x: wp.x + rng.range(-6, 6),
+        y: wp.y,
+        z: wp.z,
+        yaw: wp.yaw,
+        radius: WORLD.ringRadius + 1,
+        cleared: false,
+        pulsePhase: i * 0.85,
+      });
+    }
   } else {
-    // Storm Courier: 5 dramatic storm rings curving back toward an illuminated coastal runway!
     runwayCenter = { x: 55, z: 1140 };
     const waypoints = [
       { x: -20, y: 118, z: 20, yaw: 0.16 },
@@ -387,7 +411,6 @@ function buildMissionCourse(mission, rng) {
   return { rings, runwayCenter };
 }
 
-/** Generate complete deterministic archipelago world for a mission and seed. */
 export function createWorld(mission, seed = 1) {
   const rng = createRng(seed * 997 + mission.number * 131);
   const { rings, runwayCenter } = buildMissionCourse(mission, rng);
@@ -396,12 +419,17 @@ export function createWorld(mission, seed = 1) {
     runwayCenter.x,
     runwayCenter.z,
     mission.runwayHeading,
-    mission.id === 'storm-courier' ? 'STORM POINT STRIP 04' : 'KESTREL ATOLL RWY 09',
+    mission.id === 'storm-courier'
+      ? 'STORM POINT STRIP 04'
+      : mission.id === 'wildfire-scoop'
+        ? 'FIRELINE STRIP 04'
+        : mission.id === 'ridge-rescue'
+          ? 'LIGHTHOUSE STRIP 09'
+          : 'KESTREL ATOLL RWY 09',
   );
 
   const islands = [];
 
-  // 1. Primary Runway Island: wide plateau supporting the tarmac + scenic coastal bluff on the east flank.
   islands.push(
     buildIsland(rng, runway.x + 28, runway.z, 275, 42, {
       isRunwayIsland: true,
@@ -412,7 +440,6 @@ export function createWorld(mission, seed = 1) {
     }),
   );
 
-  // 2. Hero foreground & scenic islands placed along the flight path so every vista is rich with recognizable terrain.
   const heroSpots = [
     { x: 225, z: 240, r: 155, h: 68 },
     { x: -290, z: 160, r: 165, h: 74 },
@@ -432,7 +459,6 @@ export function createWorld(mission, seed = 1) {
     );
   }
 
-  // 3. Outer archipelago islands filling the horizon in every direction.
   let attempts = 0;
   while (islands.length < WORLD.islandCount && attempts < 90) {
     attempts += 1;
@@ -453,7 +479,6 @@ export function createWorld(mission, seed = 1) {
     islands.push(buildIsland(rng, ix, iz, r, rng.range(36, 98)));
   }
 
-  // 4. Layered volumetric cumulus cloud clusters (with ground shadow footprints).
   const clouds = [];
   for (let i = 0; i < WORLD.cloudCount; i += 1) {
     const cx = rng.range(-1550, 1750);
@@ -481,7 +506,6 @@ export function createWorld(mission, seed = 1) {
     });
   }
 
-  // 5. Sea buoys & sailboats for scale cues on the water.
   const boats = [];
   for (let i = 0; i < 10; i += 1) {
     const bx = rng.range(-520, 680);
@@ -520,7 +544,6 @@ export function createWorld(mission, seed = 1) {
   };
 }
 
-/** Query local runway coordinates (lateral offset, along offset) for any world (x, z). */
 export function getRunwayLocal(runway, x, z) {
   const dx = x - runway.x;
   const dz = z - runway.z;
@@ -529,7 +552,6 @@ export function getRunwayLocal(runway, x, z) {
   return { lateral, along };
 }
 
-/** Whether (x, z) lies inside the paved runway surface (with optional margin). */
 export function isOverRunway(runway, x, z, margin = 0) {
   const { lateral, along } = getRunwayLocal(runway, x, z);
   return (
@@ -538,9 +560,7 @@ export function isOverRunway(runway, x, z, margin = 0) {
   );
 }
 
-/** Exact terrain elevation at (x, z) in meters above sea level (0 = open ocean). */
 export function getTerrainHeight(world, x, z) {
-  // Runway deck and apron are guaranteed flat at WORLD.runwayAltitude.
   if (isOverRunway(world.runway, x, z, 26)) {
     return WORLD.runwayAltitude;
   }
@@ -552,7 +572,6 @@ export function getTerrainHeight(world, x, z) {
     const dz = z - isl.z;
     if (dx * dx + dz * dz > isl.boundingRadius * isl.boundingRadius) continue;
 
-    // Transform into island's unrotated ellipse coordinates
     const lx = (dx * isl.cosR + dz * isl.sinR) / isl.stretchX;
     const lz = (-dx * isl.sinR + dz * isl.cosR) / isl.stretchZ;
     const dist = Math.hypot(lx, lz);
@@ -563,7 +582,6 @@ export function getTerrainHeight(world, x, z) {
     const frac = dist / edgeR;
     let h;
     if (isl.isRunwayIsland) {
-      // Flat plateau on runway half, gentle scenic bluff on east side
       const bluff = Math.max(0, Math.cos(angle) - 0.15) * (1 - frac);
       h = WORLD.runwayAltitude + bluff * isl.maxHeight * 0.85;
     } else if (frac > 0.76) {
@@ -578,12 +596,10 @@ export function getTerrainHeight(world, x, z) {
   return bestH;
 }
 
-/** Advance dynamic world elements: wind gusts, clouds, boats, and particles. */
 export function stepWorld(world, dt) {
   world.time += dt;
   const m = world.mission;
 
-  // Dynamic wind gusts (especially palpable in Storm Courier)
   const gust =
     Math.sin(world.time * 0.75 + world.windGustPhase) * m.gustStrength +
     Math.sin(world.time * 1.9 + world.windGustPhase * 1.7) * m.gustStrength * 0.45;

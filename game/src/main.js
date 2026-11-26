@@ -1,7 +1,6 @@
-// Main game loop and state machine for SKYLINE COURIER — Island Run.
-// States: title, playing, paused, crashed, landed, complete.
 
 import { createAudio } from './audio.js';
+import { drawCockpitFrame } from './cockpit.js';
 import { MAX_FRAME_DT, SCREEN, STEP } from './config.js';
 import { renderHud, renderScreenOverlay } from './hud.js';
 import { createInput } from './input.js';
@@ -40,6 +39,7 @@ const state = {
   campaignScore: 0,
   muted: false,
   invertPitch: false,
+  cockpitView: false,
   shotMode: false,
 };
 
@@ -56,7 +56,6 @@ function resizeCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-/** Initialize a fresh sortie for `missionIndex` in either title-preview or live playing state. */
 function loadMission(missionIndex, nextScreen = SCREEN.PLAYING, resetCampaign = false) {
   state.missionIndex = ((missionIndex % MISSIONS.length) + MISSIONS.length) % MISSIONS.length;
   state.selectedMissionIndex = state.missionIndex;
@@ -68,6 +67,7 @@ function loadMission(missionIndex, nextScreen = SCREEN.PLAYING, resetCampaign = 
   state.progress = createMissionProgress(mission);
   state.breakdown = null;
   state.cam = createCameraState(state.plane);
+  state.cam.cockpit = state.cockpitView;
   updateCamera(state.cam, state.plane, state.world, STEP, true);
   state.screen = nextScreen;
 
@@ -135,6 +135,13 @@ function handleMute() {
   announce(state.muted ? 'Audio muted.' : 'Audio enabled.');
 }
 
+function handleToggleCockpit() {
+  if (state.shotMode || !state.cam) return;
+  state.cockpitView = !state.cockpitView;
+  state.cam.cockpit = state.cockpitView;
+  announce(state.cockpitView ? 'Cockpit view. Press C for chase view.' : 'Chase view. Press C for cockpit view.');
+}
+
 function handleSelectMission(index) {
   if (state.shotMode || state.screen !== SCREEN.TITLE) return;
   loadMission(index, SCREEN.TITLE, false);
@@ -169,20 +176,18 @@ const input = createInput(canvas, {
     state.invertPitch = inverted;
   },
   onSelectMission: handleSelectMission,
+  onToggleCockpit: handleToggleCockpit,
   onClick: handleCanvasClick,
 });
 
-/** Advance one fixed simulation step. */
 function stepSimulation(dt) {
   const { world, plane, cam, progress } = state;
   const mission = world.mission;
 
   if (state.screen === SCREEN.TITLE) {
-    // Live gentle scenic attract flight behind the dispatch title overlay
     stepWorld(world, dt);
     const auto = computeAutopilotControls(world, plane, mission);
     stepPlane(plane, auto, world, dt);
-    // Keep fuel topped up during title showcase and loop cleanly if course ends
     plane.fuel = mission.startingFuel;
     const allCleared = world.rings.every((r) => r.cleared);
     if (plane.crashed || plane.onGround || allCleared || world.time > 42) {
@@ -195,7 +200,6 @@ function stepSimulation(dt) {
   }
 
   if (state.screen !== SCREEN.PLAYING) {
-    // Keep water/clouds drifting gently on complete/crashed screens
     if (state.screen !== SCREEN.PAUSED) {
       stepWorld(world, dt * 0.45);
       updateCamera(cam, plane, world, dt, false);
@@ -213,13 +217,13 @@ function stepSimulation(dt) {
     const { ring, offset } = events.ringCaptured;
     const res = recordRingCapture(progress, offset, ring.radius);
     spawnRingBurst(world, ring);
+    cam.trauma = Math.max(cam.trauma || 0, 0.14);
     audio.playRingChime(res.isBullseye);
     plane.alertText = res.isBullseye
       ? `BULLSEYE RING ${ring.id}! +${res.earned}`
       : `RING ${ring.id} CLEARED +${res.earned}`;
     plane.alertTimer = 1.8;
 
-    // Mission 1 completes immediately once all 6 sky rings are cleared!
     if (!mission.requireLanding && progress.ringsCleared >= mission.ringCount) {
       completeCurrentMission(null);
       return;
@@ -227,10 +231,12 @@ function stepSimulation(dt) {
   }
 
   if (events.touchdown) {
+    cam.trauma = Math.max(cam.trauma || 0, 0.45);
     audio.playTouchdownChirp();
   }
 
   if (events.hardHit) {
+    cam.trauma = Math.max(cam.trauma || 0, 0.85);
     audio.playImpactThud(false);
   }
 
@@ -243,7 +249,6 @@ function stepSimulation(dt) {
     if (!mission.requireLanding || progress.ringsCleared >= mission.ringCount) {
       completeCurrentMission(plane.landingMetrics);
     } else {
-      // Landed early before clearing required approach rings
       plane.alertText = 'CLEARED TO TAXI — STILL NEED APPROACH RINGS (PRESS R TO RETRY)';
       plane.alertTimer = 4.0;
     }
@@ -272,11 +277,13 @@ function completeCurrentMission(landingMetrics) {
 
 function renderFrame() {
   renderWorldScene(ctx, width, height, state.world, state.plane, state.cam);
+  if (state.cockpitView && (state.screen === SCREEN.PLAYING || state.screen === SCREEN.PAUSED)) {
+    drawCockpitFrame(ctx, width, height, state.plane, state.world);
+  }
   renderHud(ctx, width, height, state);
   activeButtons = renderScreenOverlay(ctx, width, height, state);
 }
 
-// Expose read-only telemetry hook for automated play-test verification without affecting gameplay.
 window.__SKYLINE_STATE__ = () => ({
   screen: state.screen,
   mission: state.world?.mission?.id,
@@ -284,6 +291,8 @@ window.__SKYLINE_STATE__ = () => ({
   speedKt: state.plane ? Math.round(state.plane.speed * 1.943844) : 0,
   altFt: state.plane ? Math.round(state.plane.y * 3.28084) : 0,
   fuel: state.plane ? Math.round(state.plane.fuel) : 0,
+  cockpit: state.cockpitView,
+  missions: MISSIONS.length,
   score: state.campaignScore + (state.progress?.ringScore ?? 0),
 });
 
