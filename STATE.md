@@ -201,4 +201,8 @@ Note: Confirmed in kit `RULES.txt` ("2. There is no local grade of this competit
   same ~1 h token expiry as akun1; re-login needs the user-side WhatsApp broker flow.
 
 ## Round 2 submit status
-- (to be filled after `makefun check` + `makefun submit`)
+- Sync verified 2026-11-26 ~22:55 WIB: submit-repo tree identical to build repo HEAD
+  d73acbc (cockpit view, 5 missions, aero, FPM landing grade) except
+  `.makefun/freshness.json`; anchor/beacon untouched. Git identity for new
+  commits: AbralDevv <94212582+AbralDevv@users.noreply.github.com>.
+- (check + submit result to be recorded here after `makefun check` + `makefun submit`)
