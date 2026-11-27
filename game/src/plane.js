@@ -1,427 +1,173 @@
 import { clamp, FLIGHT, MS_TO_KNOTS, normAngle, WORLD } from './config.js';
 import { getRunwayLocal, getTerrainHeight, isOverRunway, spawnSmokePuff } from './world.js';
 
-export function createPlane(mission) {
-  const start = mission.startPos;
-  return {
-    x: start.x,
-    y: start.y,
-    z: start.z,
-    vx: Math.sin(mission.startYaw) * mission.startSpeed,
-    vy: 0,
-    vz: Math.cos(mission.startYaw) * mission.startSpeed,
-    yaw: mission.startYaw,
-    pitch: -0.02,
-    roll: 0,
-    speed: mission.startSpeed,
-    throttle: mission.startThrottle,
-    airbrake: false,
-    aileronInput: 0,
-    elevatorInput: 0,
-    propAngle: 0,
-    fuel: mission.startingFuel,
-    fuelBurnRate: 0,
-    health: 100,
-    agl: start.y,
-    groundHeight: 0,
-    onGround: false,
-    touchdownRecorded: false,
-    landingMetrics: null,
-    stalling: false,
-    lowFuelWarn: false,
-    terrainWarn: false,
-    overSpeedWarn: false,
-    crashed: false,
-    crashCause: '',
-    landedStopped: false,
-    wingtipTrails: [[], []],
-    damageFlash: 0,
-    scrapeCooldown: 0,
-    alertText: '',
-    alertTimer: 0,
-  };
+export function createPlane(m) {
+ const st = m.startPos;
+ return {
+  x: st.x, y: st.y, z: st.z, vx: Math.sin(m.startYaw) * m.startSpeed, vy: 0, vz: Math.cos(m.startYaw) * m.startSpeed,
+  yaw: m.startYaw, pitch: -0.02, roll: 0, speed: m.startSpeed, throttle: m.startThrottle, airbrake: false,
+  aileronInput: 0, elevatorInput: 0, propAngle: 0, fuel: m.startingFuel, fuelBurnRate: 0, health: 100,
+  agl: st.y, groundHeight: 0, onGround: false, touchdownRecorded: false, landingMetrics: null,
+  stalling: false, lowFuelWarn: false, terrainWarn: false, overSpeedWarn: false, crashed: false, crashCause: '',
+  landedStopped: false, wingtipTrails: [[], []], damageFlash: 0, scrapeCooldown: 0, alertText: '', alertTimer: 0,
+ };
 }
 
-function setAlert(plane, text, duration = 2.4) {
-  plane.alertText = text;
-  plane.alertTimer = duration;
-}
+function setAlert(p, text, dur = 2.4) { p.alertText = text; p.alertTimer = dur; }
 
 export function computeLiftCoefficient(pitch, speed) {
-  const alpha = pitch + 0.06;
-  return clamp(0.85 + alpha * 2.4, 0.15, 1.55);
+ return clamp(0.85 + (pitch + 0.06) * 2.4, 0.15, 1.55);
 }
 
-export function damageModel(plane, amount) {
-  plane.health = Math.max(0, plane.health - amount);
-  plane.damageFlash = 1.0;
-  return amount;
+export function damageModel(p, amt) {
+ p.health = Math.max(0, p.health - amt);
+ p.damageFlash = 1.0;
+ return amt;
 }
 
-function recordTrailPoint(trail, x, y, z, alpha) {
-  trail.push({ x, y, z, alpha });
-  if (trail.length > 26) trail.shift();
-}
+function recordTrailPoint(tr, x, y, z, a) { tr.push({ x, y, z, alpha: a }); if (tr.length > 26) tr.shift(); }
 
-export function stepPlane(plane, controls, world, dt) {
-  const events = {
-    ringCaptured: null,
-    touchdown: false,
-    hardHit: false,
-    crashed: false,
-    landed: false,
-    damageTaken: 0,
-  };
+export function stepPlane(p, ctrl, w, dt) {
+ const ev = { ringCaptured: null, touchdown: false, hardHit: false, crashed: false, landed: false, damageTaken: 0 };
+ if (p.crashed) return ev;
+ const px = p.x, py = p.y, pz = p.z;
+ p.damageFlash = Math.max(0, p.damageFlash - dt * 2.2);
+ p.scrapeCooldown = Math.max(0, p.scrapeCooldown - dt);
+ if (p.alertTimer > 0) p.alertTimer = Math.max(0, p.alertTimer - dt);
+ if (ctrl.throttleDelta !== 0) p.throttle = clamp(p.throttle + ctrl.throttleDelta * 0.58 * dt, 0, 1);
+ p.airbrake = Boolean(ctrl.airbrake);
+ if (p.fuel > 0 && !p.landedStopped) {
+  const b = (FLIGHT.fuelIdleBurn + FLIGHT.fuelThrottleBurn * Math.pow(p.throttle, 1.35)) * (p.onGround ? 0.35 : 1);
+  p.fuelBurnRate = b; p.fuel = Math.max(0, p.fuel - b * dt);
+  if (p.fuel === 0) setAlert(p, 'FUEL EXHAUSTED — ENGINE FLAMEOUT!', 4.0);
+ } else p.fuelBurnRate = 0;
 
-  if (plane.crashed) return events;
+ const auth = FLIGHT.minControlAuthority + (1 - FLIGHT.minControlAuthority) * clamp((p.speed - 14) / 42, 0, 1);
+ const tAil = clamp(ctrl.roll, -1, 1), tElv = clamp(ctrl.pitch, -1, 1);
+ p.aileronInput += (tAil - p.aileronInput) * Math.min(1, dt * 12);
+ p.elevatorInput += (tElv - p.elevatorInput) * Math.min(1, dt * 12);
 
-  const prevX = plane.x;
-  const prevY = plane.y;
-  const prevZ = plane.z;
-
-  plane.damageFlash = Math.max(0, plane.damageFlash - dt * 2.2);
-  plane.scrapeCooldown = Math.max(0, plane.scrapeCooldown - dt);
-  if (plane.alertTimer > 0) plane.alertTimer = Math.max(0, plane.alertTimer - dt);
-
-  if (controls.throttleDelta !== 0) {
-    plane.throttle = clamp(plane.throttle + controls.throttleDelta * 0.58 * dt, 0, 1);
+ if (p.onGround) {
+  p.roll += -p.roll * Math.min(1, dt * 8);
+  p.pitch += (0.015 - p.pitch) * Math.min(1, dt * 6);
+  p.yaw = normAngle(p.yaw + p.aileronInput * 0.65 * dt);
+  const thr = p.fuel > 0 ? p.throttle * FLIGHT.maxThrust * 0.55 : 0;
+  const brk = (p.airbrake ? 22 : 9.5) + (p.throttle < 0.12 ? 8.5 : 0);
+  p.speed = Math.max(0, p.speed + (thr - brk - 0.008 * p.speed * p.speed) * dt);
+  if (p.throttle > 0.78 && p.speed > 42 && p.elevatorInput > 0.45 && !p.touchdownRecorded) { p.onGround = false; p.pitch = 0.16; }
+  p.vx = Math.sin(p.yaw) * p.speed; p.vz = Math.cos(p.yaw) * p.speed; p.vy = 0;
+  p.x += p.vx * dt; p.z += p.vz * dt;
+  const gh = getTerrainHeight(w, p.x, p.z);
+  p.groundHeight = gh; p.y = gh + FLIGHT.gearHeight; p.agl = 0;
+  if (!isOverRunway(w.runway, p.x, p.z, 5) && p.speed > 18) {
+   if (gh <= 0.4) { p.crashed = true; p.crashCause = 'OVERRAN RUNWAY INTO OPEN SEA'; ev.crashed = true; return ev; }
+   p.speed = Math.max(0, p.speed - 28 * dt);
+   if (p.scrapeCooldown <= 0) {
+    p.health = Math.max(0, p.health - 12); p.damageFlash = 0.85; p.scrapeCooldown = 0.65; ev.damageTaken += 12;
+    setAlert(p, 'OFF-RUNWAY EXCURSION — ROUGH GROUND', 1.8);
+    if (p.health <= 0) { p.crashed = true; p.crashCause = 'AIRFRAME LOST IN RUNWAY EXCURSION'; ev.crashed = true; return ev; }
+   }
   }
-  plane.airbrake = Boolean(controls.airbrake);
-
-  const hasFuel = plane.fuel > 0;
-  if (hasFuel && !plane.landedStopped) {
-    const burn =
-      (FLIGHT.fuelIdleBurn + FLIGHT.fuelThrottleBurn * Math.pow(plane.throttle, 1.35)) *
-      (plane.onGround ? 0.35 : 1);
-    plane.fuelBurnRate = burn;
-    plane.fuel = Math.max(0, plane.fuel - burn * dt);
-    if (plane.fuel === 0) {
-      setAlert(plane, 'FUEL EXHAUSTED — ENGINE FLAMEOUT!', 4.0);
-    }
-  } else {
-    plane.fuelBurnRate = 0;
+  if (p.speed > 6 && Math.floor(w.time * 14) !== Math.floor((w.time - dt) * 14)) spawnSmokePuff(w, p.x, gh + 0.3, p.z, 2, '#d8e3ec');
+  if (p.touchdownRecorded && p.speed <= 8.5) { p.speed = 0; p.landedStopped = true; ev.landed = true; }
+ } else {
+  const turb = w.mission.gustStrength > 1.5 ? Math.sin(w.time * 2.9 + p.z * 0.015) * 0.085 * (w.mission.gustStrength / 3.4) : 0;
+  p.roll = Math.abs(tAil) > 0.03 ? clamp(p.roll + tAil * FLIGHT.rollRate * auth * dt, -FLIGHT.maxRoll, FLIGHT.maxRoll) : p.roll - p.roll * Math.min(1, FLIGHT.rollAutoLevel * dt);
+  p.roll = clamp(p.roll + turb * dt, -FLIGHT.maxRoll, FLIGHT.maxRoll);
+  p.pitch = Math.abs(tElv) > 0.03 ? clamp(p.pitch + tElv * FLIGHT.pitchRate * auth * dt, FLIGHT.maxPitchDown, FLIGHT.maxPitchUp) : p.pitch - p.pitch * Math.min(1, FLIGHT.pitchAutoLevel * dt);
+  p.yaw = normAngle(p.yaw + Math.sin(p.roll) * FLIGHT.turnFactor * (48 / Math.max(32, p.speed)) * dt);
+  const thr = p.fuel > 0 ? p.throttle * FLIGHT.maxThrust : 0;
+  const cl = computeLiftCoefficient(p.pitch, p.speed);
+  const cd = 0.0038 + 0.0028 * cl * cl + Math.sin(p.roll) ** 2 * FLIGHT.dragInduced + (p.airbrake ? FLIGHT.dragAirbrake : 0);
+  p.speed = clamp(p.speed + (thr - cd * p.speed * p.speed - FLIGHT.gravity * Math.sin(p.pitch)) * dt, FLIGHT.minSpeed * 0.72, FLIGHT.maxSpeed);
+  if (p.y > FLIGHT.ceilingAlt) p.pitch -= 0.45 * dt;
+  const lr = clamp((cl * p.speed * p.speed) / (1.25 * FLIGHT.stallSpeed * FLIGHT.stallSpeed), 0.28, 1.0);
+  p.stalling = p.speed < FLIGHT.stallSpeed;
+  if (p.stalling) {
+   p.pitch = Math.max(FLIGHT.maxPitchDown, p.pitch - 0.34 * dt);
+   p.roll = clamp(p.roll + Math.sin(w.time * 23) * 0.16 * dt, -FLIGHT.maxRoll, FLIGHT.maxRoll);
   }
-
-  const speedRatio = clamp((plane.speed - 14) / 42, 0, 1);
-  const authority = FLIGHT.minControlAuthority + (1 - FLIGHT.minControlAuthority) * speedRatio;
-
-  const targetAileron = clamp(controls.roll, -1, 1);
-  const targetElevator = clamp(controls.pitch, -1, 1);
-  plane.aileronInput += (targetAileron - plane.aileronInput) * Math.min(1, dt * 12);
-  plane.elevatorInput += (targetElevator - plane.elevatorInput) * Math.min(1, dt * 12);
-
-  if (plane.onGround) {
-    plane.roll += (0 - plane.roll) * Math.min(1, dt * 8);
-    plane.pitch += (0.015 - plane.pitch) * Math.min(1, dt * 6);
-    plane.yaw = normAngle(plane.yaw + plane.aileronInput * 0.65 * dt);
-
-    const thrust = plane.fuel > 0 ? plane.throttle * FLIGHT.maxThrust * 0.55 : 0;
-    const brakeDecel = (plane.airbrake ? 22 : 9.5) + (plane.throttle < 0.12 ? 8.5 : 0);
-    const rollingDrag = 0.008 * plane.speed * plane.speed;
-    plane.speed = Math.max(0, plane.speed + (thrust - brakeDecel - rollingDrag) * dt);
-
-    if (plane.throttle > 0.78 && plane.speed > 42 && plane.elevatorInput > 0.45 && !plane.touchdownRecorded) {
-      plane.onGround = false;
-      plane.pitch = 0.16;
-    }
-
-    plane.vx = Math.sin(plane.yaw) * plane.speed;
-    plane.vz = Math.cos(plane.yaw) * plane.speed;
-    plane.vy = 0;
-    plane.x += plane.vx * dt;
-    plane.z += plane.vz * dt;
-
-    const gh = getTerrainHeight(world, plane.x, plane.z);
-    plane.groundHeight = gh;
-    plane.y = gh + FLIGHT.gearHeight;
-    plane.agl = 0;
-
-    const onStrip = isOverRunway(world.runway, plane.x, plane.z, 5);
-    if (!onStrip && plane.speed > 18) {
-      if (gh <= 0.4) {
-        plane.crashed = true;
-        plane.crashCause = 'OVERRAN RUNWAY INTO OPEN SEA';
-        events.crashed = true;
-        return events;
-      }
-      plane.speed = Math.max(0, plane.speed - 28 * dt);
-      if (plane.scrapeCooldown <= 0) {
-        plane.health = Math.max(0, plane.health - 12);
-        plane.damageFlash = 0.85;
-        plane.scrapeCooldown = 0.65;
-        events.damageTaken += 12;
-        setAlert(plane, 'OFF-RUNWAY EXCURSION — ROUGH GROUND', 1.8);
-        if (plane.health <= 0) {
-          plane.crashed = true;
-          plane.crashCause = 'AIRFRAME LOST IN RUNWAY EXCURSION';
-          events.crashed = true;
-          return events;
-        }
-      }
-    }
-
-    if (plane.speed > 6 && Math.floor(world.time * 14) !== Math.floor((world.time - dt) * 14)) {
-      spawnSmokePuff(world, plane.x, gh + 0.3, plane.z, 2, '#d8e3ec');
-    }
-
-    if (plane.touchdownRecorded && plane.speed <= 8.5) {
-      plane.speed = 0;
-      plane.landedStopped = true;
-      events.landed = true;
-    }
-  } else {
-    const gustTurbulence =
-      world.mission.gustStrength > 1.5
-        ? Math.sin(world.time * 2.9 + plane.z * 0.015) * 0.085 * (world.mission.gustStrength / 3.4)
-        : 0;
-
-    if (Math.abs(targetAileron) > 0.03) {
-      plane.roll = clamp(
-        plane.roll + targetAileron * FLIGHT.rollRate * authority * dt,
-        -FLIGHT.maxRoll,
-        FLIGHT.maxRoll,
-      );
+  const ge = p.agl < 14 ? (1 - p.agl / 14) * 0.45 : 0;
+  const cp = Math.cos(p.pitch), sp = Math.sin(p.pitch);
+  p.vx = Math.sin(p.yaw) * cp * p.speed + w.currentWindX * 0.72;
+  p.vy = sp * p.speed - (1 - lr) * 11.5 * (1 - ge) - (1 - Math.cos(p.roll)) * 3.1 + (p.airbrake && p.speed > 26 ? 1.4 : 0) + ge * 1.6;
+  p.vz = Math.cos(p.yaw) * cp * p.speed + w.currentWindZ * 0.72;
+  p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+  if (Math.hypot(p.x, p.z - 600) > WORLD.archipelagoRadius + 300) {
+   p.yaw = normAngle(p.yaw + clamp(normAngle(Math.atan2(-p.x, 600 - p.z) - p.yaw), -1, 1) * 1.1 * dt);
+   setAlert(p, 'ARCHIPELAGO BOUNDARY — TURNING BACK', 1.2);
+  }
+  const gh = getTerrainHeight(w, p.x, p.z);
+  p.groundHeight = gh; p.agl = Math.max(0, p.y - FLIGHT.gearHeight - gh);
+  const nr = w.rings.find((r) => !r.cleared);
+  if (nr) {
+   const h = checkSweptRingHit(px, py, pz, p.x, p.y, p.z, nr);
+   if (h.captured) { nr.cleared = true; ev.ringCaptured = { ring: nr, offset: h.offset }; }
+  }
+  if (p.y - FLIGHT.gearHeight <= gh) {
+   const sink = Math.max(0, -p.vy), ar = Math.abs(p.roll);
+   if (isOverRunway(w.runway, p.x, p.z, 3)) {
+    const loc = getRunwayLocal(w.runway, p.x, p.z);
+    if (p.speed <= FLIGHT.landingMaxSpeed && ar <= FLIGHT.runwaySafeRoll && p.pitch > -0.24 && sink <= FLIGHT.runwaySafeSink) {
+     p.onGround = true; p.y = gh + FLIGHT.gearHeight; p.vy = 0; p.agl = 0; p.touchdownRecorded = true;
+     p.landingMetrics = { speed: p.speed, lateralOffset: loc.lateral, sinkRate: sink };
+     ev.touchdown = true; spawnSmokePuff(w, p.x, gh + 0.3, p.z, 8, '#eef5fa'); setAlert(p, 'TOUCHDOWN! HOLD BRAKES TO STOP', 2.6);
+    } else if (p.speed <= FLIGHT.hardLandingMaxSpeed && ar <= 0.54 && sink <= 16.5) {
+     const over = Math.max(0, p.speed - FLIGHT.landingMaxSpeed);
+     const dmg = damageModel(p, Math.round(16 + over * 1.15 + Math.max(0, sink - 8) * 2.2));
+     ev.damageTaken += dmg; ev.hardHit = true; spawnSmokePuff(w, p.x, gh + 0.4, p.z, 10, '#ffd3a0');
+     if (p.health <= 0) {
+      p.crashed = true; p.crashCause = over > 6 ? `HARD LANDING TOO FAST (${Math.round(p.speed * MS_TO_KNOTS)} KT)` : 'HEAVY SINK IMPACT ON RUNWAY';
+      ev.crashed = true; return ev;
+     }
+     if (p.speed <= FLIGHT.landingMaxSpeed + 9 && ar <= 0.38) {
+      p.onGround = true; p.y = gh + FLIGHT.gearHeight; p.vy = 0; p.touchdownRecorded = true;
+      p.landingMetrics = { speed: p.speed, lateralOffset: loc.lateral, sinkRate: sink };
+      setAlert(p, `HARD TOUCHDOWN (-${dmg}% HULL) — BRAKING`, 2.5);
+     } else {
+      p.y = gh + FLIGHT.gearHeight + 2.5; p.pitch = Math.max(0.12, p.pitch); p.speed = Math.max(FLIGHT.stallSpeed + 6, p.speed * 0.84);
+      setAlert(p, `TOO FAST (${Math.round(p.speed * MS_TO_KNOTS)} KT) — BOUNCED (-${dmg}% HULL)`, 2.6);
+     }
     } else {
-      plane.roll += (0 - plane.roll) * Math.min(1, FLIGHT.rollAutoLevel * dt);
+     p.crashed = true;
+     p.crashCause = p.speed > FLIGHT.hardLandingMaxSpeed ? `EXCESSIVE LANDING SPEED (${Math.round(p.speed * MS_TO_KNOTS)} KT > 92 KT LIMIT)` : ar > 0.54 ? 'WING STRIKE ON RUNWAY APPROACH' : 'NOSE-FIRST IMPACT ON RUNWAY';
+     ev.crashed = true; spawnSmokePuff(w, p.x, gh + 0.8, p.z, 14, '#ff8d5c'); return ev;
     }
-    plane.roll = clamp(plane.roll + gustTurbulence * dt, -FLIGHT.maxRoll, FLIGHT.maxRoll);
-
-    if (Math.abs(targetElevator) > 0.03) {
-      plane.pitch = clamp(
-        plane.pitch + targetElevator * FLIGHT.pitchRate * authority * dt,
-        FLIGHT.maxPitchDown,
-        FLIGHT.maxPitchUp,
-      );
-    } else {
-      plane.pitch += (0 - plane.pitch) * Math.min(1, FLIGHT.pitchAutoLevel * dt);
-    }
-
-    const turnScale = 48 / Math.max(32, plane.speed);
-    const yawRate = Math.sin(plane.roll) * FLIGHT.turnFactor * turnScale;
-    plane.yaw = normAngle(plane.yaw + yawRate * dt);
-
-    const thrust = plane.fuel > 0 ? plane.throttle * FLIGHT.maxThrust : 0;
-    const liftCoeff = computeLiftCoefficient(plane.pitch, plane.speed);
-    const dragCoeff = 0.0038 + 0.0028 * liftCoeff * liftCoeff;
-    const bankDrag = Math.sin(plane.roll) * Math.sin(plane.roll) * FLIGHT.dragInduced;
-    const brakeDrag = plane.airbrake ? FLIGHT.dragAirbrake : 0;
-    const drag = (dragCoeff + bankDrag + brakeDrag) * plane.speed * plane.speed;
-    const gravityClimb = FLIGHT.gravity * Math.sin(plane.pitch);
-
-    plane.speed = clamp(
-      plane.speed + (thrust - drag - gravityClimb) * dt,
-      FLIGHT.minSpeed * 0.72,
-      FLIGHT.maxSpeed,
-    );
-
-    if (plane.y > FLIGHT.ceilingAlt) {
-      plane.pitch -= 0.45 * dt;
-    }
-
-    const liftRatio = clamp(
-      (liftCoeff * plane.speed * plane.speed) / (1.25 * FLIGHT.stallSpeed * FLIGHT.stallSpeed),
-      0.28,
-      1.0,
-    );
-    plane.stalling = plane.speed < FLIGHT.stallSpeed;
-    if (plane.stalling) {
-      plane.pitch = Math.max(FLIGHT.maxPitchDown, plane.pitch - 0.34 * dt);
-      plane.roll = clamp(plane.roll + Math.sin(world.time * 23) * 0.16 * dt, -FLIGHT.maxRoll, FLIGHT.maxRoll);
-    }
-
-    const bankSink = (1 - Math.cos(plane.roll)) * 3.1;
-    const stallSink = (1 - liftRatio) * 11.5;
-    const groundEffect = plane.agl < 14 ? (1 - plane.agl / 14) * 0.45 : 0;
-    const cushionedSink = stallSink * (1 - groundEffect);
-    const flapLift = plane.airbrake && plane.speed > 26 ? 1.4 : 0;
-
-    const cosP = Math.cos(plane.pitch);
-    const sinP = Math.sin(plane.pitch);
-    const airVx = Math.sin(plane.yaw) * cosP * plane.speed;
-    const airVy = sinP * plane.speed - cushionedSink - bankSink + flapLift + groundEffect * 1.6;
-    const airVz = Math.cos(plane.yaw) * cosP * plane.speed;
-
-    plane.vx = airVx + world.currentWindX * 0.72;
-    plane.vy = airVy;
-    plane.vz = airVz + world.currentWindZ * 0.72;
-
-    plane.x += plane.vx * dt;
-    plane.y += plane.vy * dt;
-    plane.z += plane.vz * dt;
-
-    const distFromCenter = Math.hypot(plane.x, plane.z - 600);
-    if (distFromCenter > WORLD.archipelagoRadius + 300) {
-      const toCenterYaw = Math.atan2(-plane.x, 600 - plane.z);
-      const diff = normAngle(toCenterYaw - plane.yaw);
-      plane.yaw = normAngle(plane.yaw + clamp(diff, -1, 1) * 1.1 * dt);
-      setAlert(plane, 'ARCHIPELAGO BOUNDARY — TURNING BACK', 1.2);
-    }
-
-    const groundH = getTerrainHeight(world, plane.x, plane.z);
-    plane.groundHeight = groundH;
-    plane.agl = Math.max(0, plane.y - FLIGHT.gearHeight - groundH);
-
-    const nextRing = world.rings.find((r) => !r.cleared);
-    if (nextRing) {
-      const hit = checkSweptRingHit(prevX, prevY, prevZ, plane.x, plane.y, plane.z, nextRing);
-      if (hit.captured) {
-        nextRing.cleared = true;
-        events.ringCaptured = { ring: nextRing, offset: hit.offset };
-      }
-    }
-
-    if (plane.y - FLIGHT.gearHeight <= groundH) {
-      const sinkRate = Math.max(0, -plane.vy);
-      const absRoll = Math.abs(plane.roll);
-      const onStrip = isOverRunway(world.runway, plane.x, plane.z, 3);
-
-      if (onStrip) {
-        const local = getRunwayLocal(world.runway, plane.x, plane.z);
-        const speedSafe = plane.speed <= FLIGHT.landingMaxSpeed;
-        const speedSurvivable = plane.speed <= FLIGHT.hardLandingMaxSpeed;
-        const attitudeSafe = absRoll <= FLIGHT.runwaySafeRoll && plane.pitch > -0.24;
-        const sinkSafe = sinkRate <= FLIGHT.runwaySafeSink;
-
-        if (speedSafe && attitudeSafe && sinkSafe) {
-          plane.onGround = true;
-          plane.y = groundH + FLIGHT.gearHeight;
-          plane.vy = 0;
-          plane.agl = 0;
-          plane.touchdownRecorded = true;
-          plane.landingMetrics = {
-            speed: plane.speed,
-            lateralOffset: local.lateral,
-            sinkRate,
-          };
-          events.touchdown = true;
-          spawnSmokePuff(world, plane.x, groundH + 0.3, plane.z, 8, '#eef5fa');
-          setAlert(plane, 'TOUCHDOWN! HOLD BRAKES TO STOP', 2.6);
-        } else if (speedSurvivable && absRoll <= 0.54 && sinkRate <= 16.5) {
-          const speedOver = Math.max(0, plane.speed - FLIGHT.landingMaxSpeed);
-          const damage = damageModel(plane, Math.round(16 + speedOver * 1.15 + Math.max(0, sinkRate - 8) * 2.2));
-          events.damageTaken += damage;
-          events.hardHit = true;
-          spawnSmokePuff(world, plane.x, groundH + 0.4, plane.z, 10, '#ffd3a0');
-
-          if (plane.health <= 0) {
-            plane.crashed = true;
-            plane.crashCause =
-              speedOver > 6
-                ? `HARD LANDING TOO FAST (${Math.round(plane.speed * MS_TO_KNOTS)} KT)`
-                : 'HEAVY SINK IMPACT ON RUNWAY';
-            events.crashed = true;
-            return events;
-          }
-
-          if (plane.speed <= FLIGHT.landingMaxSpeed + 9 && absRoll <= 0.38) {
-            plane.onGround = true;
-            plane.y = groundH + FLIGHT.gearHeight;
-            plane.vy = 0;
-            plane.touchdownRecorded = true;
-            plane.landingMetrics = {
-              speed: plane.speed,
-              lateralOffset: local.lateral,
-              sinkRate,
-            };
-            setAlert(plane, `HARD TOUCHDOWN (-${damage}% HULL) — BRAKING`, 2.5);
-          } else {
-            plane.y = groundH + FLIGHT.gearHeight + 2.5;
-            plane.pitch = Math.max(0.12, plane.pitch);
-            plane.speed = Math.max(FLIGHT.stallSpeed + 6, plane.speed * 0.84);
-            setAlert(
-              plane,
-              `TOO FAST (${Math.round(plane.speed * MS_TO_KNOTS)} KT) — BOUNCED (-${damage}% HULL)`,
-              2.6,
-            );
-          }
-        } else {
-          plane.crashed = true;
-          if (plane.speed > FLIGHT.hardLandingMaxSpeed) {
-            plane.crashCause = `EXCESSIVE LANDING SPEED (${Math.round(plane.speed * MS_TO_KNOTS)} KT > 92 KT LIMIT)`;
-          } else if (absRoll > 0.54) {
-            plane.crashCause = 'WING STRIKE ON RUNWAY APPROACH';
-          } else {
-            plane.crashCause = 'NOSE-FIRST IMPACT ON RUNWAY';
-          }
-          events.crashed = true;
-          spawnSmokePuff(world, plane.x, groundH + 0.8, plane.z, 14, '#ff8d5c');
-          return events;
-        }
-      } else if (groundH <= 0.4) {
-        plane.y = 0.8;
-        plane.crashed = true;
-        plane.crashCause =
-          plane.fuel <= 0 ? 'FUEL EXHAUSTED — DITCHED IN OPEN SEA' : 'DITCHED IN OPEN SEA';
-        events.crashed = true;
-        spawnSmokePuff(world, plane.x, 1.0, plane.z, 14, '#c8f2ff');
-        return events;
-      } else {
-        if (sinkRate < 6.5 && plane.speed < 48 && plane.health > 34 && plane.scrapeCooldown <= 0) {
-          const damage = 32;
-          plane.health = Math.max(0, plane.health - damage);
-          plane.damageFlash = 1.0;
-          plane.scrapeCooldown = 0.8;
-          plane.y = groundH + FLIGHT.gearHeight + 4.2;
-          plane.pitch = Math.max(0.18, plane.pitch);
-          plane.speed = Math.max(FLIGHT.stallSpeed + 5, plane.speed * 0.82);
-          events.damageTaken += damage;
-          events.hardHit = true;
-          spawnSmokePuff(world, plane.x, groundH + 1, plane.z, 10, '#d8c29d');
-          setAlert(plane, `OFF-RUNWAY TERRAIN SCRAPE (-${damage}% HULL) — PULL UP!`, 2.6);
-        } else {
-          plane.y = groundH + 1.0;
-          plane.crashed = true;
-          plane.crashCause = 'TERRAIN IMPACT ON ISLAND RIDGE';
-          events.crashed = true;
-          spawnSmokePuff(world, plane.x, groundH + 1.2, plane.z, 14, '#ff9461');
-          return events;
-        }
-      }
-    }
+   } else if (gh <= 0.4) {
+    p.y = 0.8; p.crashed = true; p.crashCause = p.fuel <= 0 ? 'FUEL EXHAUSTED — DITCHED IN OPEN SEA' : 'DITCHED IN OPEN SEA';
+    ev.crashed = true; spawnSmokePuff(w, p.x, 1.0, p.z, 14, '#c8f2ff'); return ev;
+   } else if (sink < 6.5 && p.speed < 48 && p.health > 34 && p.scrapeCooldown <= 0) {
+    const dmg = damageModel(p, 32); p.scrapeCooldown = 0.8; p.y = gh + FLIGHT.gearHeight + 4.2;
+    p.pitch = Math.max(0.18, p.pitch); p.speed = Math.max(FLIGHT.stallSpeed + 5, p.speed * 0.82);
+    ev.damageTaken += dmg; ev.hardHit = true; spawnSmokePuff(w, p.x, gh + 1, p.z, 10, '#d8c29d');
+    setAlert(p, `OFF-RUNWAY TERRAIN SCRAPE (-${dmg}% HULL) — PULL UP!`, 2.6);
+   } else {
+    p.y = gh + 1.0; p.crashed = true; p.crashCause = 'TERRAIN IMPACT ON ISLAND RIDGE';
+    ev.crashed = true; spawnSmokePuff(w, p.x, gh + 1.2, p.z, 14, '#ff9461'); return ev;
+   }
   }
-
-  const rpm = plane.fuel > 0 ? 18 + plane.throttle * 44 : Math.max(0, plane.speed * 0.35);
-  plane.propAngle = (plane.propAngle + rpm * dt) % (Math.PI * 2);
-  plane.lowFuelWarn = plane.fuel < 22;
-  plane.overSpeedWarn = plane.speed * MS_TO_KNOTS > 170;
-  plane.terrainWarn = !plane.onGround && plane.agl < 22 && plane.vy < -5 && !isOverRunway(world.runway, plane.x, plane.z, 45);
-
-  const trailStrength = clamp((Math.abs(plane.roll) - 0.14) * 1.4 + (plane.speed - 52) / 55, 0, 0.85);
-  const cosY = Math.cos(plane.yaw);
-  const sinY = Math.sin(plane.yaw);
-  const cosR = Math.cos(plane.roll);
-  const sinR = Math.sin(plane.roll);
-  const wingHalf = 7.4;
-  if (!plane.onGround && trailStrength > 0.12) {
-    for (let side = 0; side < 2; side += 1) {
-      const s = side === 0 ? -1 : 1;
-      const lx = s * wingHalf * cosR;
-      const ly = -s * wingHalf * sinR + 0.9;
-      const lz = -1.2;
-      const wx = plane.x + lx * cosY + lz * sinY;
-      const wy = plane.y + ly;
-      const wz = plane.z - lx * sinY + lz * cosY;
-      recordTrailPoint(plane.wingtipTrails[side], wx, wy, wz, trailStrength);
-    }
-  } else {
-    for (let side = 0; side < 2; side += 1) {
-      if (plane.wingtipTrails[side].length > 0) plane.wingtipTrails[side].shift();
-    }
+ }
+ const rpm = p.fuel > 0 ? 18 + p.throttle * 44 : Math.max(0, p.speed * 0.35);
+ p.propAngle = (p.propAngle + rpm * dt) % (Math.PI * 2);
+ p.lowFuelWarn = p.fuel <= (w.mission.bingoFuel ?? 25);
+ p.overSpeedWarn = p.speed * MS_TO_KNOTS > 170;
+ p.terrainWarn = !p.onGround && p.agl < 22 && p.vy < -5 && !isOverRunway(w.runway, p.x, p.z, 45);
+ const ts = clamp((Math.abs(p.roll) - 0.14) * 1.4 + (p.speed - 52) / 55, 0, 0.85);
+ const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw), cr = Math.cos(p.roll), sr = Math.sin(p.roll);
+ if (!p.onGround && ts > 0.12) {
+  for (let i = 0; i < 2; i += 1) {
+   const s = i === 0 ? -1 : 1, lx = s * 7.4 * cr, ly = -s * 7.4 * sr + 0.9;
+   recordTrailPoint(p.wingtipTrails[i], p.x + lx * cy - 1.2 * sy, p.y + ly, p.z - lx * sy - 1.2 * cy, ts);
   }
-
-  return events;
+ } else {
+  for (let i = 0; i < 2; i += 1) if (p.wingtipTrails[i].length > 0) p.wingtipTrails[i].shift();
+ }
+ return ev;
 }
 
-function checkSweptRingHit(x0, y0, z0, x1, y1, z1, ring) {
-  const dx = x1 - x0;
-  const dy = y1 - y0;
-  const dz = z1 - z0;
-  const lenSq = dx * dx + dy * dy + dz * dz || 1;
-  const t = clamp(((ring.x - x0) * dx + (ring.y - y0) * dy + (ring.z - z0) * dz) / lenSq, 0, 1);
-  const cx = x0 + dx * t;
-  const cy = y0 + dy * t;
-  const cz = z0 + dz * t;
-  const dist = Math.hypot(cx - ring.x, cy - ring.y, cz - ring.z);
-  const maxR = Math.max(WORLD.ringCaptureRadius, ring.radius + 5.5);
-  return { captured: dist <= maxR, offset: dist };
+function checkSweptRingHit(x0, y0, z0, x1, y1, z1, r) {
+ const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, l2 = dx * dx + dy * dy + dz * dz || 1;
+ const t = clamp(((r.x - x0) * dx + (r.y - y0) * dy + (r.z - z0) * dz) / l2, 0, 1);
+ const d = Math.hypot(x0 + dx * t - r.x, y0 + dy * t - r.y, z0 + dz * t - r.z);
+ return { captured: d <= Math.max(WORLD.ringCaptureRadius, r.radius + 5.5), offset: d };
 }

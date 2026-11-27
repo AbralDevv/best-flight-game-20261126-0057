@@ -1,662 +1,227 @@
 import { normAngle, WORLD } from './config.js';
 import { createRng } from './random.js';
 
-function buildIsland(rng, cx, cz, radius, maxHeight, options = {}) {
-  const sectors = options.sectors || 14;
-  const lobes = [];
-  const lobeCount = options.isRunwayIsland ? 2 : 3;
-  for (let i = 0; i < lobeCount; i += 1) {
-    lobes.push({
-      freq: i + 2,
-      phase: rng.range(0, Math.PI * 2),
-      amp: options.isRunwayIsland ? 0.08 : rng.range(0.08, 0.2),
-    });
-  }
-
-  const stretchX = options.stretchX ?? rng.range(0.82, 1.25);
-  const stretchZ = options.stretchZ ?? rng.range(0.85, 1.32);
-  const rotation = options.rotation ?? rng.range(0, Math.PI * 2);
-  const cosR = Math.cos(rotation);
-  const sinR = Math.sin(rotation);
-  const peakOffsetX = options.isRunwayIsland ? radius * 0.44 : rng.range(-0.18, 0.18) * radius;
-  const peakOffsetZ = options.isRunwayIsland ? radius * 0.18 : rng.range(-0.18, 0.18) * radius;
-
-  function shapeRadius(angle) {
-    let mod = 1;
-    for (let i = 0; i < lobes.length; i += 1) {
-      mod += Math.sin(angle * lobes[i].freq + lobes[i].phase) * lobes[i].amp;
-    }
-    return radius * Math.max(0.62, mod);
-  }
-
-  function localPoint(angle, rFrac, y) {
-    const r = shapeRadius(angle) * rFrac;
-    const lx = Math.cos(angle) * r * stretchX;
-    const lz = Math.sin(angle) * r * stretchZ;
-    return {
-      x: cx + lx * cosR - lz * sinR,
-      y,
-      z: cz + lx * sinR + lz * cosR,
-    };
-  }
-
-  const lagoonRing = [];
-  const beachRing = [];
-  const midRing = [];
-  const ridgeRing = [];
-  const peak = {
-    x: cx + peakOffsetX * cosR - peakOffsetZ * sinR,
-    y: maxHeight,
-    z: cz + peakOffsetX * sinR + peakOffsetZ * cosR,
-  };
-
-  for (let i = 0; i < sectors; i += 1) {
-    const angle = (i / sectors) * Math.PI * 2;
-    lagoonRing.push(localPoint(angle, 1.26, 0.15));
-    beachRing.push(localPoint(angle, 1.0, 0.7));
-    const slopeNoise = 0.88 + 0.24 * Math.sin(angle * 3 + lobes[0].phase);
-    const midY = options.isRunwayIsland
-      ? WORLD.runwayAltitude
-      : Math.max(4, maxHeight * 0.36 * slopeNoise);
-    const ridgeY = options.isRunwayIsland
-      ? Math.max(WORLD.runwayAltitude + 2, maxHeight * (Math.cos(angle) > 0.15 ? 0.72 : 0.2))
-      : Math.max(8, maxHeight * 0.74 * slopeNoise);
-    midRing.push(localPoint(angle, 0.76, midY));
-    ridgeRing.push(localPoint(angle, 0.42, ridgeY));
-  }
-
-  const facets = [];
-  for (let i = 0; i < sectors; i += 1) {
-    const j = (i + 1) % sectors;
-    facets.push({
-      kind: 'beach',
-      verts: [beachRing[i], beachRing[j], midRing[j], midRing[i]],
-    });
-    facets.push({
-      kind: 'grass',
-      verts: [midRing[i], midRing[j], ridgeRing[j], ridgeRing[i]],
-    });
-    facets.push({
-      kind: maxHeight > 52 ? 'rock' : 'highland',
-      verts: [ridgeRing[i], ridgeRing[j], peak],
-    });
-  }
-
-  for (let i = 0; i < facets.length; i += 1) {
-    const f = facets[i];
-    const v0 = f.verts[0];
-    const v1 = f.verts[1];
-    const v2 = f.verts[2];
-    const ax = v1.x - v0.x;
-    const ay = v1.y - v0.y;
-    const az = v1.z - v0.z;
-    const bx = v2.x - v0.x;
-    const by = v2.y - v0.y;
-    const bz = v2.z - v0.z;
-    let nx = ay * bz - az * by;
-    let ny = az * bx - ax * bz;
-    let nz = ax * by - ay * bx;
-    if (ny < 0) {
-      nx = -nx;
-      ny = -ny;
-      nz = -nz;
-    }
-    const len = Math.hypot(nx, ny, nz) || 1;
-    f.nx = nx / len;
-    f.ny = ny / len;
-    f.nz = nz / len;
-    let sx = 0;
-    let sy = 0;
-    let sz = 0;
-    for (let k = 0; k < f.verts.length; k += 1) {
-      sx += f.verts[k].x;
-      sy += f.verts[k].y;
-      sz += f.verts[k].z;
-    }
-    f.cx = sx / f.verts.length;
-    f.cy = sy / f.verts.length;
-    f.cz = sz / f.verts.length;
-  }
-
-  const trees = [];
-  const treeCount = options.isRunwayIsland ? 14 : Math.min(22, Math.floor(radius / 12));
-  for (let i = 0; i < treeCount; i += 1) {
-    const angle = rng.range(0, Math.PI * 2);
-    const frac = rng.range(0.28, 0.8);
-    if (options.isRunwayIsland && Math.abs(Math.cos(angle)) < 0.45) continue;
-    const baseY = options.isRunwayIsland
-      ? WORLD.runwayAltitude + (Math.cos(angle) > 0.25 ? rng.range(4, maxHeight * 0.55) : 1.5)
-      : maxHeight * (1 - frac * 0.82) * 0.72 + 2;
-    const pt = localPoint(angle, frac, baseY);
-    trees.push({
-      x: pt.x,
-      y: pt.y,
-      z: pt.z,
-      height: rng.range(9, 17),
-      radius: rng.range(5, 9.5),
-      shade: rng.range(0.84, 1.15),
-    });
-  }
-
-  return {
-    x: cx,
-    z: cz,
-    radius,
-    boundingRadius: radius * Math.max(stretchX, stretchZ) * 1.35,
-    maxHeight,
-    stretchX,
-    stretchZ,
-    rotation,
-    cosR,
-    sinR,
-    isRunwayIsland: Boolean(options.isRunwayIsland),
-    lagoonRing,
-    beachRing,
-    midRing,
-    facets,
-    trees,
-    shapeRadius,
-  };
+function buildIsland(rng, cx, cz, radius, maxHeight, opt = {}) {
+ const sec = opt.sectors || 14, lobes = [], lc = opt.isRunwayIsland ? 2 : 3;
+ for (let i = 0; i < lc; i += 1) lobes.push({ freq: i + 2, phase: rng.range(0, Math.PI * 2), amp: opt.isRunwayIsland ? 0.08 : rng.range(0.08, 0.2) });
+ const sx = opt.stretchX ?? rng.range(0.82, 1.25), sz = opt.stretchZ ?? rng.range(0.85, 1.32);
+ const rot = opt.rotation ?? rng.range(0, Math.PI * 2), cR = Math.cos(rot), sR = Math.sin(rot);
+ const pox = opt.isRunwayIsland ? radius * 0.44 : rng.range(-0.18, 0.18) * radius;
+ const poz = opt.isRunwayIsland ? radius * 0.18 : rng.range(-0.18, 0.18) * radius;
+ function shapeRadius(a) {
+  let m = 1;
+  for (let i = 0; i < lobes.length; i += 1) m += Math.sin(a * lobes[i].freq + lobes[i].phase) * lobes[i].amp;
+  return radius * Math.max(0.62, m);
+ }
+ function lp(a, rf, y) {
+  const r = shapeRadius(a) * rf, lx = Math.cos(a) * r * sx, lz = Math.sin(a) * r * sz;
+  return { x: cx + lx * cR - lz * sR, y, z: cz + lx * sR + lz * cR };
+ }
+ const lagoonRing = [], beachRing = [], midRing = [], ridgeRing = [];
+ const peak = { x: cx + pox * cR - poz * sR, y: maxHeight, z: cz + pox * sR + poz * cR };
+ for (let i = 0; i < sec; i += 1) {
+  const a = (i / sec) * Math.PI * 2, sn = 0.88 + 0.24 * Math.sin(a * 3 + lobes[0].phase);
+  lagoonRing.push(lp(a, 1.26, 0.15)); beachRing.push(lp(a, 1.0, 0.7));
+  midRing.push(lp(a, 0.76, opt.isRunwayIsland ? WORLD.runwayAltitude : Math.max(4, maxHeight * 0.36 * sn)));
+  ridgeRing.push(lp(a, 0.42, opt.isRunwayIsland ? Math.max(WORLD.runwayAltitude + 2, maxHeight * (Math.cos(a) > 0.15 ? 0.72 : 0.2)) : Math.max(8, maxHeight * 0.74 * sn)));
+ }
+ const facets = [];
+ for (let i = 0; i < sec; i += 1) {
+  const j = (i + 1) % sec;
+  facets.push({ kind: 'beach', verts: [beachRing[i], beachRing[j], midRing[j], midRing[i]] });
+  facets.push({ kind: 'grass', verts: [midRing[i], midRing[j], ridgeRing[j], ridgeRing[i]] });
+  facets.push({ kind: maxHeight > 52 ? 'rock' : 'highland', verts: [ridgeRing[i], ridgeRing[j], peak] });
+ }
+ for (let i = 0; i < facets.length; i += 1) {
+  const f = facets[i], [v0, v1, v2] = f.verts;
+  const ax = v1.x - v0.x, ay = v1.y - v0.y, az = v1.z - v0.z, bx = v2.x - v0.x, by = v2.y - v0.y, bz = v2.z - v0.z;
+  let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+  if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+  const len = Math.hypot(nx, ny, nz) || 1;
+  f.nx = nx / len; f.ny = ny / len; f.nz = nz / len;
+  let tx = 0, ty = 0, tz = 0;
+  for (let k = 0; k < f.verts.length; k += 1) { tx += f.verts[k].x; ty += f.verts[k].y; tz += f.verts[k].z; }
+  f.cx = tx / f.verts.length; f.cy = ty / f.verts.length; f.cz = tz / f.verts.length;
+ }
+ const trees = [], tc = opt.isRunwayIsland ? 14 : Math.min(22, Math.floor(radius / 12));
+ for (let i = 0; i < tc; i += 1) {
+  const a = rng.range(0, Math.PI * 2), fr = rng.range(0.28, 0.8);
+  if (opt.isRunwayIsland && Math.abs(Math.cos(a)) < 0.45) continue;
+  const by = opt.isRunwayIsland ? WORLD.runwayAltitude + (Math.cos(a) > 0.25 ? rng.range(4, maxHeight * 0.55) : 1.5) : maxHeight * (1 - fr * 0.82) * 0.72 + 2;
+  const pt = lp(a, fr, by);
+  trees.push({ x: pt.x, y: pt.y, z: pt.z, height: rng.range(9, 17), radius: rng.range(5, 9.5), shade: rng.range(0.84, 1.15) });
+ }
+ return { x: cx, z: cz, radius, boundingRadius: radius * Math.max(sx, sz) * 1.35, maxHeight, stretchX: sx, stretchZ: sz, rotation: rot, cosR: cR, sinR: sR, isRunwayIsland: Boolean(opt.isRunwayIsland), lagoonRing, beachRing, midRing, facets, trees, shapeRadius };
 }
 
-function buildRunway(cx, cz, heading, name) {
-  const sinH = Math.sin(heading);
-  const cosH = Math.cos(heading);
-  const halfL = WORLD.runwayLength * 0.5;
-  const halfW = WORLD.runwayWidth * 0.5;
-  const y = WORLD.runwayAltitude;
-
-  function toWorld(lateral, along, elev = 0) {
-    return {
-      x: cx + lateral * cosH + along * sinH,
-      y: y + elev,
-      z: cz - lateral * sinH + along * cosH,
-    };
+function buildRunway(cx, cz, hdg, name) {
+ const sH = Math.sin(hdg), cH = Math.cos(hdg), hL = WORLD.runwayLength * 0.5, hW = WORLD.runwayWidth * 0.5, y = WORLD.runwayAltitude;
+ const toWorld = (lat, along, el = 0) => ({ x: cx + lat * cH + along * sH, y: y + el, z: cz - lat * sH + along * cH });
+ const corners = [toWorld(-hW, -hL), toWorld(hW, -hL), toWorld(hW, hL), toWorld(-hW, hL)];
+ const shoulderCorners = [toWorld(-hW - 8, -hL - 12, -0.15), toWorld(hW + 8, -hL - 12, -0.15), toWorld(hW + 8, hL + 12, -0.15), toWorld(-hW - 8, hL + 12, -0.15)];
+ const dashes = [], thresholdBars = [], edgeLights = [];
+ for (let a = -hL + 42; a <= hL - 52; a += 34) dashes.push([toWorld(-1.1, a, 0.08), toWorld(1.1, a, 0.08), toWorld(1.1, a + 18, 0.08), toWorld(-1.1, a + 18, 0.08)]);
+ for (const es of [-1, 1]) {
+  const ba = es * (hL - 22);
+  for (let l = -3; l <= 3; l += 1) {
+   if (l === 0) continue;
+   const lat = l * 4.7;
+   thresholdBars.push([toWorld(lat - 1.3, ba - 9, 0.08), toWorld(lat + 1.3, ba - 9, 0.08), toWorld(lat + 1.3, ba + 9, 0.08), toWorld(lat - 1.3, ba + 9, 0.08)]);
   }
-
-  const corners = [
-    toWorld(-halfW, -halfL),
-    toWorld(halfW, -halfL),
-    toWorld(halfW, halfL),
-    toWorld(-halfW, halfL),
-  ];
-
-  const shoulderCorners = [
-    toWorld(-halfW - 8, -halfL - 12, -0.15),
-    toWorld(halfW + 8, -halfL - 12, -0.15),
-    toWorld(halfW + 8, halfL + 12, -0.15),
-    toWorld(-halfW - 8, halfL + 12, -0.15),
-  ];
-
-  const dashes = [];
-  for (let along = -halfL + 42; along <= halfL - 52; along += 34) {
-    dashes.push([
-      toWorld(-1.1, along, 0.08),
-      toWorld(1.1, along, 0.08),
-      toWorld(1.1, along + 18, 0.08),
-      toWorld(-1.1, along + 18, 0.08),
-    ]);
-  }
-
-  const thresholdBars = [];
-  for (const endSign of [-1, 1]) {
-    const baseAlong = endSign * (halfL - 22);
-    for (let lane = -3; lane <= 3; lane += 1) {
-      if (lane === 0) continue;
-      const lat = lane * 4.7;
-      thresholdBars.push([
-        toWorld(lat - 1.3, baseAlong - 9, 0.08),
-        toWorld(lat + 1.3, baseAlong - 9, 0.08),
-        toWorld(lat + 1.3, baseAlong + 9, 0.08),
-        toWorld(lat - 1.3, baseAlong + 9, 0.08),
-      ]);
-    }
-  }
-
-  const edgeLights = [];
-  for (let along = -halfL; along <= halfL; along += 42) {
-    const isEnd = Math.abs(along) >= halfL - 5;
-    edgeLights.push({
-      pos: toWorld(-halfW - 2.2, along, 0.8),
-      color: along < -halfL + 5 ? '#38ff98' : along > halfL - 5 ? '#ff5454' : '#ffe696',
-      end: isEnd,
-    });
-    edgeLights.push({
-      pos: toWorld(halfW + 2.2, along, 0.8),
-      color: along < -halfL + 5 ? '#38ff98' : along > halfL - 5 ? '#ff5454' : '#ffe696',
-      end: isEnd,
-    });
-  }
-
-  const papiAlong = -halfL + 48;
-  const papiAngles = [6.9, 5.8, 4.4, 3.4];
-  const papiLights = papiAngles.map((thresholdAngleDeg, i) => ({
-    pos: toWorld(-halfW - 14 - i * 9.5, papiAlong, 2.6),
-    thresholdAngleDeg,
-  }));
-  const papiHousing = [
-    toWorld(-halfW - 9, papiAlong - 4.5, 0.45),
-    toWorld(-halfW - 48, papiAlong - 4.5, 0.45),
-    toWorld(-halfW - 48, papiAlong + 4.5, 0.45),
-    toWorld(-halfW - 9, papiAlong + 4.5, 0.45),
-  ];
-  const papiAimPos = toWorld(0, -halfL + 135, 0);
-
-  const structures = [
-    {
-      kind: 'hangar',
-      pos: toWorld(halfW + 34, -20, 0),
-      width: 28,
-      depth: 38,
-      height: 12,
-      heading,
-    },
-    {
-      kind: 'tower',
-      pos: toWorld(halfW + 32, 46, 0),
-      width: 11,
-      depth: 11,
-      height: 24,
-      heading,
-    },
-    {
-      kind: 'windsock',
-      pos: toWorld(-halfW - 22, -halfL + 110, 0),
-      height: 11,
-    },
-    {
-      kind: 'lighthouse',
-      pos: toWorld(halfW + 82, halfL + 42, 4),
-      height: 36,
-      radius: 6.5,
-    },
-  ];
-
-  return {
-    name,
-    x: cx,
-    y,
-    z: cz,
-    heading,
-    sinH,
-    cosH,
-    length: WORLD.runwayLength,
-    width: WORLD.runwayWidth,
-    thresholdPos: toWorld(0, -halfL + 26, 0),
-    papiAimPos,
-    papiHousing,
-    corners,
-    shoulderCorners,
-    dashes,
-    thresholdBars,
-    edgeLights,
-    papiLights,
-    structures,
-    toWorld,
-  };
+ }
+ for (let a = -hL; a <= hL; a += 42) {
+  const end = Math.abs(a) >= hL - 5, col = a < -hL + 5 ? '#38ff98' : a > hL - 5 ? '#ff5454' : '#ffe696';
+  edgeLights.push({ pos: toWorld(-hW - 2.2, a, 0.8), color: col, end }, { pos: toWorld(hW + 2.2, a, 0.8), color: col, end });
+ }
+ const pa = -hL + 48;
+ const papiLights = [6.9, 5.8, 4.4, 3.4].map((deg, i) => ({ pos: toWorld(-hW - 14 - i * 9.5, pa, 2.6), thresholdAngleDeg: deg }));
+ const papiHousing = [toWorld(-hW - 9, pa - 4.5, 0.45), toWorld(-hW - 48, pa - 4.5, 0.45), toWorld(-hW - 48, pa + 4.5, 0.45), toWorld(-hW - 9, pa + 4.5, 0.45)];
+ const papiAimPos = toWorld(0, -hL + 135, 0);
+ const structures = [
+  { kind: 'hangar', pos: toWorld(hW + 34, -20, 0), width: 28, depth: 38, height: 12, heading: hdg },
+  { kind: 'tower', pos: toWorld(hW + 32, 46, 0), width: 11, depth: 11, height: 24, heading: hdg },
+  { kind: 'windsock', pos: toWorld(-hW - 22, -hL + 110, 0), height: 11 },
+  { kind: 'lighthouse', pos: toWorld(hW + 82, hL + 42, 4), height: 36, radius: 6.5 },
+ ];
+ return { name, x: cx, y, z: cz, heading: hdg, sinH: sH, cosH: cH, length: WORLD.runwayLength, width: WORLD.runwayWidth, thresholdPos: toWorld(0, -hL + 26, 0), papiAimPos, papiHousing, corners, shoulderCorners, dashes, thresholdBars, edgeLights, papiLights, structures, toWorld };
 }
 
-function buildMissionCourse(mission, rng) {
-  let runwayCenter = { x: 40, z: 640 };
-  let waypoints;
-  let rBonus = 0;
-  let jx = 0;
-  let jy = 0;
-  let jz = 0;
-  let phaseStep = 0.85;
-
-  if (mission.id === 'ring-run') {
-    runwayCenter = { x: -125, z: 490 };
-    waypoints = [
-      { x: 18, y: 102, z: 135, yaw: 0.08 },
-      { x: 145, y: 92, z: 455, yaw: 0.42 },
-      { x: 385, y: 112, z: 755, yaw: 0.78 },
-      { x: 520, y: 84, z: 1110, yaw: -0.18 },
-      { x: 235, y: 96, z: 1390, yaw: -0.95 },
-      { x: -115, y: 88, z: 1230, yaw: -1.42 },
-    ];
-    jx = 12;
-    jy = 5;
-    jz = 10;
-    phaseStep = 0.9;
-  } else if (mission.id === 'island-hop') {
-    runwayCenter = { x: 0, z: 760 };
-    waypoints = [
-      { x: -16, y: 112, z: 45, yaw: 0.05 },
-      { x: 0, y: 58, z: 345, yaw: 0.0 },
-    ];
-    rBonus = 2;
-    phaseStep = 1.1;
-  } else if (mission.id === 'ridge-rescue') {
-    runwayCenter = { x: -40, z: 820 };
-    waypoints = [
-      { x: -52, y: 128, z: -40, yaw: 0.1 },
-      { x: -95, y: 92, z: 330, yaw: -0.3 },
-      { x: -42, y: 48, z: 600, yaw: 0.05 },
-    ];
-    rBonus = 2;
-    phaseStep = 1.1;
-  } else if (mission.id === 'wildfire-scoop') {
-    runwayCenter = { x: 55, z: 1140 };
-    waypoints = [
-      { x: -30, y: 62, z: 30, yaw: 0.2 },
-      { x: 90, y: 58, z: 300, yaw: 0.4 },
-      { x: 170, y: 64, z: 560, yaw: -0.3 },
-      { x: 120, y: 70, z: 800, yaw: -0.15 },
-      { x: 58, y: 52, z: 940, yaw: 0.04 },
-    ];
-    rBonus = 1;
-    jx = 6;
-  } else {
-    runwayCenter = { x: 55, z: 1140 };
-    waypoints = [
-      { x: -20, y: 112, z: 20, yaw: 0.16 },
-      { x: 110, y: 88, z: 260, yaw: 0.34 },
-      { x: 185, y: 58, z: 460, yaw: -0.22 },
-      { x: 102, y: 39, z: 645, yaw: -0.18 },
-      { x: 54, y: 31, z: 825, yaw: 0.04 },
-    ];
-    rBonus = 1;
-    jx = 6;
-  }
-
-  const rings = waypoints.map((wp, i) => ({
-    id: i + 1,
-    x: wp.x + (jx ? rng.range(-jx, jx) : 0),
-    y: wp.y + (jy ? rng.range(-jy, jy) : 0),
-    z: wp.z + (jz ? rng.range(-jz, jz) : 0),
-    yaw: wp.yaw,
-    radius: WORLD.ringRadius + rBonus,
-    cleared: false,
-    pulsePhase: i * phaseStep,
-  }));
-  return { rings, runwayCenter };
+function buildMissionCourse(m, rng) {
+ let rwC = { x: 40, z: 640 }, wps = [], rB = 0, jx = 0, jy = 0, jz = 0, ps = 0.85;
+ if (m.id === 'ring-run') {
+  rwC = { x: -125, z: 490 };
+  wps = [{ x: 18, y: 102, z: 135, yaw: 0.08 }, { x: 145, y: 92, z: 455, yaw: 0.42 }, { x: 385, y: 112, z: 755, yaw: 0.78 }, { x: 520, y: 84, z: 1110, yaw: -0.18 }, { x: 235, y: 96, z: 1390, yaw: -0.95 }, { x: -115, y: 88, z: 1230, yaw: -1.42 }];
+  jx = 12; jy = 5; jz = 10; ps = 0.9;
+ } else if (m.id === 'island-hop') {
+  rwC = { x: 0, z: 760 }; wps = [{ x: -16, y: 112, z: 45, yaw: 0.05 }, { x: 0, y: 58, z: 345, yaw: 0.0 }]; rB = 2; ps = 1.1;
+ } else if (m.id === 'ridge-rescue') {
+  rwC = { x: -40, z: 820 }; wps = [{ x: -52, y: 128, z: -40, yaw: 0.1 }, { x: -95, y: 92, z: 330, yaw: -0.3 }, { x: -42, y: 48, z: 600, yaw: 0.05 }]; rB = 2; ps = 1.1;
+ } else if (m.id === 'wildfire-scoop') {
+  rwC = { x: 55, z: 1140 }; wps = [{ x: -30, y: 62, z: 30, yaw: 0.2 }, { x: 90, y: 58, z: 300, yaw: 0.4 }, { x: 170, y: 64, z: 560, yaw: -0.3 }, { x: 120, y: 70, z: 800, yaw: -0.15 }, { x: 58, y: 52, z: 940, yaw: 0.04 }]; rB = 1; jx = 6;
+ } else if (m.id === 'dusk-ils') {
+  rwC = { x: 0, z: 980 }; wps = [];
+ } else {
+  rwC = { x: 55, z: 1140 }; wps = [{ x: -20, y: 112, z: 20, yaw: 0.16 }, { x: 110, y: 88, z: 260, yaw: 0.34 }, { x: 135, y: 58, z: 455, yaw: -0.22 }, { x: 46, y: 39, z: 645, yaw: 0.04 }, { x: 42, y: 31, z: 825, yaw: 0.04 }]; rB = 1; jx = 4;
+ }
+ const rings = wps.map((w, i) => ({
+  id: i + 1, x: w.x + (jx ? rng.range(-jx, jx) : 0), y: w.y + (jy ? rng.range(-jy, jy) : 0), z: w.z + (jz ? rng.range(-jz, jz) : 0),
+  yaw: w.yaw, radius: WORLD.ringRadius + rB, cleared: false, pulsePhase: i * ps,
+ }));
+ return { rings, runwayCenter: rwC };
 }
 
-export function getPapiStatus(runway, plane) {
-  const aim = runway.papiAimPos || runway.thresholdPos;
-  const dist = Math.max(12, Math.hypot(plane.x - aim.x, plane.z - aim.z));
-  const glideAngleDeg = (Math.atan2(Math.max(0, plane.y - runway.y), dist) * 180) / Math.PI;
-  let whiteCount = 0;
-  const lights = runway.papiLights.map((pl) => {
-    const isWhite = glideAngleDeg >= pl.thresholdAngleDeg;
-    if (isWhite) whiteCount += 1;
-    return isWhite;
-  });
-  const redCount = runway.papiLights.length - whiteCount;
-  const status = whiteCount === 2 ? 'ON GLIDE' : whiteCount > 2 ? 'HIGH' : 'LOW';
-  return { lights, whiteCount, redCount, glideAngleDeg, status };
+export function getPapiStatus(rw, p) {
+ const aim = rw.papiAimPos || rw.thresholdPos;
+ const dist = Math.max(12, Math.hypot(p.x - aim.x, p.z - aim.z));
+ const deg = (Math.atan2(Math.max(0, p.y - rw.y), dist) * 180) / Math.PI;
+ let w = 0;
+ const lights = rw.papiLights.map((pl) => { const iw = deg >= pl.thresholdAngleDeg; if (iw) w += 1; return iw; });
+ return { lights, whiteCount: w, redCount: rw.papiLights.length - w, glideAngleDeg: deg, status: w === 2 ? 'ON GLIDE' : w > 2 ? 'HIGH' : 'LOW' };
 }
 
-export function createWorld(mission, seed = 1) {
-  const rng = createRng(seed * 997 + mission.number * 131);
-  const { rings, runwayCenter } = buildMissionCourse(mission, rng);
-
-  const runway = buildRunway(
-    runwayCenter.x,
-    runwayCenter.z,
-    mission.runwayHeading,
-    mission.id === 'storm-courier'
-      ? 'STORM POINT STRIP 04'
-      : mission.id === 'wildfire-scoop'
-        ? 'FIRELINE STRIP 04'
-        : mission.id === 'ridge-rescue'
-          ? 'LIGHTHOUSE STRIP 09'
-          : 'KESTREL ATOLL RWY 09',
-  );
-
-  const islands = [];
-
-  islands.push(
-    buildIsland(rng, runway.x + 28, runway.z, 275, 42, {
-      isRunwayIsland: true,
-      stretchX: 0.92,
-      stretchZ: 1.18,
-      rotation: runway.heading,
-      sectors: 16,
-    }),
-  );
-
-  const heroSpots = [
-    { x: 225, z: 240, r: 155, h: 68 },
-    { x: -290, z: 160, r: 165, h: 74 },
-    { x: 470, z: 640, r: 195, h: 92 },
-    { x: -340, z: 860, r: 175, h: 78 },
-    { x: 310, z: 1280, r: 210, h: 96 },
-    { x: -240, z: 1410, r: 185, h: 82 },
-    { x: 640, z: 1080, r: 180, h: 86 },
-  ];
-
-  for (let i = 0; i < heroSpots.length; i += 1) {
-    const spot = heroSpots[i];
-    const distToRw = Math.hypot(spot.x - runway.x, spot.z - runway.z);
-    if (distToRw < 340) continue;
-    islands.push(
-      buildIsland(rng, spot.x + rng.range(-25, 25), spot.z + rng.range(-25, 25), spot.r, spot.h),
-    );
-  }
-
-  let attempts = 0;
-  while (islands.length < WORLD.islandCount && attempts < 90) {
-    attempts += 1;
-    const angle = rng.range(0, Math.PI * 2);
-    const dist = rng.range(520, WORLD.archipelagoRadius);
-    const ix = Math.cos(angle) * dist + 80;
-    const iz = Math.sin(angle) * dist + 580;
-    const r = rng.range(115, 210);
-    let overlaps = false;
-    for (let k = 0; k < islands.length; k += 1) {
-      const other = islands[k];
-      if (Math.hypot(ix - other.x, iz - other.z) < r + other.radius + 95) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (overlaps) continue;
-    islands.push(buildIsland(rng, ix, iz, r, rng.range(36, 98)));
-  }
-
-  const clouds = [];
-  for (let i = 0; i < WORLD.cloudCount; i += 1) {
-    const cx = rng.range(-1550, 1750);
-    const cz = rng.range(-550, 2200);
-    const cy = mission.weather === 'storm' ? rng.range(230, 340) : rng.range(250, 410);
-    const baseRadius = rng.range(62, 128);
-    const puffs = [];
-    const puffCount = rng.int(4, 6);
-    for (let p = 0; p < puffCount; p += 1) {
-      puffs.push({
-        ox: rng.range(-baseRadius * 0.9, baseRadius * 0.9),
-        oy: rng.range(-baseRadius * 0.16, baseRadius * 0.28),
-        oz: rng.range(-baseRadius * 0.5, baseRadius * 0.5),
-        r: baseRadius * rng.range(0.45, 0.78),
-      });
-    }
-    clouds.push({
-      x: cx,
-      y: cy,
-      z: cz,
-      shadowRadius: baseRadius * 1.15,
-      driftX: Math.sin(mission.windDir) * Math.max(3, mission.windSpeed * 0.8),
-      driftZ: Math.cos(mission.windDir) * Math.max(3, mission.windSpeed * 0.8),
-      puffs,
-    });
-  }
-
-  const boats = [];
-  for (let i = 0; i < 10; i += 1) {
-    const bx = rng.range(-520, 680);
-    const bz = rng.range(-120, 1380);
-    let onLand = false;
-    for (let k = 0; k < islands.length; k += 1) {
-      if (Math.hypot(bx - islands[k].x, bz - islands[k].z) < islands[k].boundingRadius + 35) {
-        onLand = true;
-        break;
-      }
-    }
-    if (onLand) continue;
-    boats.push({
-      x: bx,
-      z: bz,
-      heading: rng.range(0, Math.PI * 2),
-      speed: rng.range(2.2, 4.5),
-      sailColor: rng.pick(['#fff9ee', '#ff7b54', '#ffd166', '#8ecae6']),
-    });
-  }
-
-  return {
-    seed,
-    mission,
-    runway,
-    islands,
-    rings,
-    clouds,
-    boats,
-    particles: [],
-    time: 0,
-    windGustPhase: rng.range(0, Math.PI * 2),
-    currentWindX: Math.sin(mission.windDir) * mission.windSpeed,
-    currentWindZ: Math.cos(mission.windDir) * mission.windSpeed,
-    currentWindSpeed: mission.windSpeed,
-  };
+export function createWorld(m, seed = 1) {
+ const rng = createRng(seed * 997 + m.number * 131);
+ const { rings, runwayCenter } = buildMissionCourse(m, rng);
+ const rwNames = { 'storm-courier': 'STORM POINT STRIP 04', 'wildfire-scoop': 'FIRELINE STRIP 04', 'ridge-rescue': 'LIGHTHOUSE STRIP 09', 'dusk-ils': 'DUSK HARBOR ILS 09' };
+ const runway = buildRunway(runwayCenter.x, runwayCenter.z, m.runwayHeading, rwNames[m.id] || 'KESTREL ATOLL RWY 09');
+ const islands = [buildIsland(rng, runway.x + 28, runway.z, 275, 42, { isRunwayIsland: true, stretchX: 0.92, stretchZ: 1.18, rotation: runway.heading, sectors: 16 })];
+ const spots = [{ x: 225, z: 240, r: 155, h: 68 }, { x: -290, z: 160, r: 165, h: 74 }, { x: 470, z: 640, r: 195, h: 92 }, { x: -340, z: 860, r: 175, h: 78 }, { x: 310, z: 1280, r: 210, h: 96 }, { x: -240, z: 1410, r: 185, h: 82 }, { x: 640, z: 1080, r: 180, h: 86 }];
+ for (let i = 0; i < spots.length; i += 1) {
+  const s = spots[i];
+  if (Math.hypot(s.x - runway.x, s.z - runway.z) < 340) continue;
+  islands.push(buildIsland(rng, s.x + rng.range(-25, 25), s.z + rng.range(-25, 25), s.r, s.h));
+ }
+ for (let att = 0; islands.length < WORLD.islandCount && att < 90; att += 1) {
+  const a = rng.range(0, Math.PI * 2), d = rng.range(520, WORLD.archipelagoRadius), ix = Math.cos(a) * d + 80, iz = Math.sin(a) * d + 580, r = rng.range(115, 210);
+  if (islands.some((o) => Math.hypot(ix - o.x, iz - o.z) < r + o.radius + 95)) continue;
+  islands.push(buildIsland(rng, ix, iz, r, rng.range(36, 98)));
+ }
+ const clouds = [];
+ const lowCloud = m.weather === 'storm' || m.weather === 'dusk';
+ for (let i = 0; i < WORLD.cloudCount; i += 1) {
+  const cx = rng.range(-1550, 1750), cz = rng.range(-550, 2200), cy = lowCloud ? rng.range(210, 330) : rng.range(250, 410);
+  const br = rng.range(62, 128), puffs = [], pc = rng.int(4, 6);
+  for (let p = 0; p < pc; p += 1) puffs.push({ ox: rng.range(-br * 0.9, br * 0.9), oy: rng.range(-br * 0.16, br * 0.28), oz: rng.range(-br * 0.5, br * 0.5), r: br * rng.range(0.45, 0.78) });
+  clouds.push({ x: cx, y: cy, z: cz, shadowRadius: br * 1.15, driftX: Math.sin(m.windDir) * Math.max(3, m.windSpeed * 0.8), driftZ: Math.cos(m.windDir) * Math.max(3, m.windSpeed * 0.8), puffs });
+ }
+ const boats = [];
+ for (let i = 0; i < 10; i += 1) {
+  const bx = rng.range(-520, 680), bz = rng.range(-120, 1380);
+  if (islands.some((o) => Math.hypot(bx - o.x, bz - o.z) < o.boundingRadius + 35)) continue;
+  boats.push({ x: bx, z: bz, heading: rng.range(0, Math.PI * 2), speed: rng.range(2.2, 4.5), sailColor: rng.pick(['#fff9ee', '#ff7b54', '#ffd166', '#8ecae6']) });
+ }
+ return {
+  seed, mission: m, runway, islands, rings, clouds, boats, particles: [], time: 0,
+  windGustPhase: rng.range(0, Math.PI * 2), currentWindX: Math.sin(m.windDir) * m.windSpeed,
+  currentWindZ: Math.cos(m.windDir) * m.windSpeed, currentWindSpeed: m.windSpeed,
+ };
 }
 
-export function getRunwayLocal(runway, x, z) {
-  const dx = x - runway.x;
-  const dz = z - runway.z;
-  const lateral = dx * runway.cosH - dz * runway.sinH;
-  const along = dx * runway.sinH + dz * runway.cosH;
-  return { lateral, along };
+export function getRunwayLocal(rw, x, z) {
+ const dx = x - rw.x, dz = z - rw.z;
+ return { lateral: dx * rw.cosH - dz * rw.sinH, along: dx * rw.sinH + dz * rw.cosH };
 }
 
-export function isOverRunway(runway, x, z, margin = 0) {
-  const { lateral, along } = getRunwayLocal(runway, x, z);
-  return (
-    Math.abs(lateral) <= runway.width * 0.5 + margin &&
-    Math.abs(along) <= runway.length * 0.5 + margin
-  );
+export function isOverRunway(rw, x, z, margin = 0) {
+ const { lateral, along } = getRunwayLocal(rw, x, z);
+ return Math.abs(lateral) <= rw.width * 0.5 + margin && Math.abs(along) <= rw.length * 0.5 + margin;
 }
 
-export function getTerrainHeight(world, x, z) {
-  if (isOverRunway(world.runway, x, z, 26)) {
-    return WORLD.runwayAltitude;
-  }
-
-  let bestH = 0;
-  for (let i = 0; i < world.islands.length; i += 1) {
-    const isl = world.islands[i];
-    const dx = x - isl.x;
-    const dz = z - isl.z;
-    if (dx * dx + dz * dz > isl.boundingRadius * isl.boundingRadius) continue;
-
-    const lx = (dx * isl.cosR + dz * isl.sinR) / isl.stretchX;
-    const lz = (-dx * isl.sinR + dz * isl.cosR) / isl.stretchZ;
-    const dist = Math.hypot(lx, lz);
-    const angle = Math.atan2(lz, lx);
-    const edgeR = isl.shapeRadius(angle);
-    if (dist >= edgeR) continue;
-
-    const frac = dist / edgeR;
-    let h;
-    if (isl.isRunwayIsland) {
-      const bluff = Math.max(0, Math.cos(angle) - 0.15) * (1 - frac);
-      h = WORLD.runwayAltitude + bluff * isl.maxHeight * 0.85;
-    } else if (frac > 0.76) {
-      const t = (1 - frac) / 0.24;
-      h = 0.7 + t * Math.max(3.5, isl.maxHeight * 0.34);
-    } else {
-      const t = 1 - frac / 0.76;
-      h = Math.max(4, isl.maxHeight * (0.34 + 0.66 * Math.pow(t, 0.85)));
-    }
-    if (h > bestH) bestH = h;
-  }
-  return bestH;
+export function getTerrainHeight(w, x, z) {
+ if (isOverRunway(w.runway, x, z, 26)) return WORLD.runwayAltitude;
+ let best = 0;
+ for (let i = 0; i < w.islands.length; i += 1) {
+  const o = w.islands[i], dx = x - o.x, dz = z - o.z;
+  if (dx * dx + dz * dz > o.boundingRadius * o.boundingRadius) continue;
+  const lx = (dx * o.cosR + dz * o.sinR) / o.stretchX, lz = (-dx * o.sinR + dz * o.cosR) / o.stretchZ;
+  const d = Math.hypot(lx, lz), a = Math.atan2(lz, lx), eR = o.shapeRadius(a);
+  if (d >= eR) continue;
+  const fr = d / eR;
+  let h;
+  if (o.isRunwayIsland) h = WORLD.runwayAltitude + Math.max(0, Math.cos(a) - 0.15) * (1 - fr) * o.maxHeight * 0.85;
+  else if (fr > 0.76) h = 0.7 + ((1 - fr) / 0.24) * Math.max(3.5, o.maxHeight * 0.34);
+  else h = Math.max(4, o.maxHeight * (0.34 + 0.66 * Math.pow(1 - fr / 0.76, 0.85)));
+  if (h > best) best = h;
+ }
+ return best;
 }
 
-export function stepWorld(world, dt) {
-  world.time += dt;
-  const m = world.mission;
-
-  const gust =
-    Math.sin(world.time * 0.75 + world.windGustPhase) * m.gustStrength +
-    Math.sin(world.time * 1.9 + world.windGustPhase * 1.7) * m.gustStrength * 0.45;
-  const dirShift = Math.sin(world.time * 0.42 + world.windGustPhase) * 0.18;
-  const speed = Math.max(0, m.windSpeed + gust);
-  const dir = normAngle(m.windDir + dirShift);
-  world.currentWindSpeed = speed;
-  world.currentWindX = Math.sin(dir) * speed;
-  world.currentWindZ = Math.cos(dir) * speed;
-
-  for (let i = 0; i < world.clouds.length; i += 1) {
-    const c = world.clouds[i];
-    c.x += c.driftX * dt;
-    c.z += c.driftZ * dt;
-    if (c.x > 2100) c.x -= 4200;
-    if (c.x < -2100) c.x += 4200;
-    if (c.z > 2500) c.z -= 3300;
-    if (c.z < -800) c.z += 3300;
-  }
-
-  for (let i = 0; i < world.boats.length; i += 1) {
-    const b = world.boats[i];
-    b.x += Math.sin(b.heading) * b.speed * dt;
-    b.z += Math.cos(b.heading) * b.speed * dt;
-    if (Math.hypot(b.x, b.z - 600) > 1500) b.heading = normAngle(b.heading + Math.PI);
-  }
-
-  for (let i = world.particles.length - 1; i >= 0; i -= 1) {
-    const p = world.particles[i];
-    p.age += dt;
-    if (p.age >= p.life) {
-      world.particles.splice(i, 1);
-      continue;
-    }
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.z += p.vz * dt;
-    p.vy += (p.gravity || 0) * dt;
-  }
+export function stepWorld(w, dt) {
+ w.time += dt;
+ const m = w.mission;
+ const g = Math.sin(w.time * 0.75 + w.windGustPhase) * m.gustStrength + Math.sin(w.time * 1.9 + w.windGustPhase * 1.7) * m.gustStrength * 0.45;
+ const spd = Math.max(0, m.windSpeed + g), dir = normAngle(m.windDir + Math.sin(w.time * 0.42 + w.windGustPhase) * 0.18);
+ w.currentWindSpeed = spd; w.currentWindX = Math.sin(dir) * spd; w.currentWindZ = Math.cos(dir) * spd;
+ for (let i = 0; i < w.clouds.length; i += 1) {
+  const c = w.clouds[i];
+  c.x += c.driftX * dt; c.z += c.driftZ * dt;
+  if (c.x > 2100) c.x -= 4200; if (c.x < -2100) c.x += 4200;
+  if (c.z > 2500) c.z -= 3300; if (c.z < -800) c.z += 3300;
+ }
+ for (let i = 0; i < w.boats.length; i += 1) {
+  const b = w.boats[i];
+  b.x += Math.sin(b.heading) * b.speed * dt; b.z += Math.cos(b.heading) * b.speed * dt;
+  if (Math.hypot(b.x, b.z - 600) > 1500) b.heading = normAngle(b.heading + Math.PI);
+ }
+ for (let i = w.particles.length - 1; i >= 0; i -= 1) {
+  const p = w.particles[i];
+  p.age += dt;
+  if (p.age >= p.life) { w.particles.splice(i, 1); continue; }
+  p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vy += (p.gravity || 0) * dt;
+ }
 }
 
-export function spawnRingBurst(world, ring) {
-  for (let i = 0; i < 22; i += 1) {
-    const angle = (i / 22) * Math.PI * 2;
-    const speed = 16 + (i % 3) * 9;
-    const cosY = Math.cos(ring.yaw);
-    const sinY = Math.sin(ring.yaw);
-    const lx = Math.cos(angle) * ring.radius * 0.85;
-    const ly = Math.sin(angle) * ring.radius * 0.85;
-    world.particles.push({
-      x: ring.x + lx * cosY,
-      y: ring.y + ly,
-      z: ring.z - lx * sinY,
-      vx: Math.cos(angle) * speed * cosY,
-      vy: Math.sin(angle) * speed,
-      vz: -Math.cos(angle) * speed * sinY,
-      size: 3.4,
-      color: i % 2 === 0 ? '#ffd86b' : '#6df0ff',
-      age: 0,
-      life: 0.72,
-      gravity: -2.5,
-    });
-  }
+export function spawnRingBurst(w, r) {
+ const cy = Math.cos(r.yaw), sy = Math.sin(r.yaw);
+ for (let i = 0; i < 22; i += 1) {
+  const a = (i / 22) * Math.PI * 2, spd = 16 + (i % 3) * 9, lx = Math.cos(a) * r.radius * 0.85, ly = Math.sin(a) * r.radius * 0.85;
+  w.particles.push({ x: r.x + lx * cy, y: r.y + ly, z: r.z - lx * sy, vx: Math.cos(a) * spd * cy, vy: Math.sin(a) * spd, vz: -Math.cos(a) * spd * sy, size: 3.4, color: i % 2 === 0 ? '#ffd86b' : '#6df0ff', age: 0, life: 0.72, gravity: -2.5 });
+ }
 }
 
-export function spawnSmokePuff(world, x, y, z, count = 6, color = '#e6eef5') {
-  for (let i = 0; i < count; i += 1) {
-    const angle = (i / count) * Math.PI * 2 + world.time;
-    world.particles.push({
-      x: x + Math.cos(angle) * 1.4,
-      y: y + 0.5,
-      z: z + Math.sin(angle) * 1.4,
-      vx: Math.cos(angle) * 4.5,
-      vy: 1.8 + (i % 3) * 0.9,
-      vz: Math.sin(angle) * 4.5,
-      size: 2.6 + (i % 2) * 1.2,
-      color,
-      age: 0,
-      life: 0.65,
-      gravity: -0.4,
-    });
-  }
+export function spawnSmokePuff(w, x, y, z, n = 6, col = '#e6eef5') {
+ for (let i = 0; i < n; i += 1) {
+  const a = (i / n) * Math.PI * 2 + w.time;
+  w.particles.push({ x: x + Math.cos(a) * 1.4, y: y + 0.5, z: z + Math.sin(a) * 1.4, vx: Math.cos(a) * 4.5, vy: 1.8 + (i % 3) * 0.9, vz: Math.sin(a) * 4.5, size: 2.6 + (i % 2) * 1.2, color: col, age: 0, life: 0.65, gravity: -0.4 });
+ }
 }

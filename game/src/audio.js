@@ -1,186 +1,70 @@
-
 export function createAudio() {
-  let ctx = null;
-  let masterGain = null;
-  let engineOscA = null;
-  let engineOscB = null;
-  let engineFilter = null;
-  let engineGain = null;
-  let windSource = null;
-  let windFilter = null;
-  let windGain = null;
-  let muted = false;
-  let initialized = false;
-  let cautionCooldown = 0;
-
-  function ensureStarted() {
-    if (initialized) {
-      if (ctx && ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-      return;
-    }
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-
-    try {
-      ctx = new AudioCtx();
-      masterGain = ctx.createGain();
-      masterGain.gain.value = muted ? 0 : 0.32;
-      masterGain.connect(ctx.destination);
-
-      engineFilter = ctx.createBiquadFilter();
-      engineFilter.type = 'lowpass';
-      engineFilter.frequency.value = 240;
-      engineFilter.Q.value = 1.6;
-
-      engineGain = ctx.createGain();
-      engineGain.gain.value = 0.001;
-
-      engineOscA = ctx.createOscillator();
-      engineOscA.type = 'sawtooth';
-      engineOscA.frequency.value = 64;
-
-      engineOscB = ctx.createOscillator();
-      engineOscB.type = 'triangle';
-      engineOscB.frequency.value = 128.5;
-
-      engineOscA.connect(engineFilter);
-      engineOscB.connect(engineFilter);
-      engineFilter.connect(engineGain);
-      engineGain.connect(masterGain);
-
-      engineOscA.start();
-      engineOscB.start();
-
-      const bufferLen = ctx.sampleRate * 2;
-      const noiseBuffer = ctx.createBuffer(1, bufferLen, ctx.sampleRate);
-      const data = noiseBuffer.getChannelData(0);
-      let lastOut = 0;
-      for (let i = 0; i < bufferLen; i += 1) {
-        const white = Math.random() * 2 - 1;
-        lastOut = (lastOut + 0.06 * white) / 1.06;
-        data[i] = lastOut * 3.2;
-      }
-
-      windSource = ctx.createBufferSource();
-      windSource.buffer = noiseBuffer;
-      windSource.loop = true;
-
-      windFilter = ctx.createBiquadFilter();
-      windFilter.type = 'bandpass';
-      windFilter.frequency.value = 520;
-      windFilter.Q.value = 0.9;
-
-      windGain = ctx.createGain();
-      windGain.gain.value = 0.001;
-
-      windSource.connect(windFilter);
-      windFilter.connect(windGain);
-      windGain.connect(masterGain);
-      windSource.start();
-
-      initialized = true;
-    } catch {
-      initialized = false;
-    }
-  }
-
-  function setMuted(flag) {
-    muted = Boolean(flag);
-    if (masterGain && ctx) {
-      masterGain.gain.setTargetAtTime(muted ? 0 : 0.32, ctx.currentTime, 0.05);
-    }
-    return muted;
-  }
-
-  function toggleMute() {
-    return setMuted(!muted);
-  }
-
-  function updateFlightSound(plane, world, active, dt) {
-    if (!initialized || !ctx) return;
-    const now = ctx.currentTime;
-    cautionCooldown = Math.max(0, cautionCooldown - dt);
-
-    if (!active || plane.crashed) {
-      engineGain.gain.setTargetAtTime(0.0001, now, 0.14);
-      windGain.gain.setTargetAtTime(0.0001, now, 0.14);
-      return;
-    }
-
-    const hasPower = plane.fuel > 0;
-    const baseFreq = hasPower ? 52 + plane.throttle * 66 + plane.speed * 0.28 : 28;
-    engineOscA.frequency.setTargetAtTime(baseFreq, now, 0.08);
-    engineOscB.frequency.setTargetAtTime(baseFreq * 2.01, now, 0.08);
-    engineFilter.frequency.setTargetAtTime(hasPower ? 180 + plane.throttle * 420 : 110, now, 0.08);
-    engineGain.gain.setTargetAtTime(hasPower ? 0.12 + plane.throttle * 0.14 : 0.015, now, 0.1);
-
-    const speedFactor = Math.min(1, plane.speed / 85);
-    const stormBoost = world.mission.weather === 'storm' ? 0.14 : 0;
-    const brakeBoost = plane.airbrake ? 0.1 : 0;
-    windFilter.frequency.setTargetAtTime(340 + speedFactor * 920 + (plane.airbrake ? 460 : 0), now, 0.08);
-    windGain.gain.setTargetAtTime(0.03 + speedFactor * 0.2 + stormBoost + brakeBoost, now, 0.1);
-
-    if ((plane.stalling || plane.terrainWarn) && cautionCooldown <= 0) {
-      playCautionTone(plane.terrainWarn ? 980 : 760);
-      cautionCooldown = 0.55;
-    }
-  }
-
-  function playTone(freqStart, freqEnd, duration, type = 'sine', volume = 0.22, delay = 0) {
-    if (!initialized || !ctx || muted) return;
-    const t0 = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freqStart, t0);
-    if (freqEnd !== freqStart) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t0 + duration);
-    }
-    gain.gain.setValueAtTime(0.001, t0);
-    gain.gain.linearRampToValueAtTime(volume, t0 + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0008, t0 + duration);
-    osc.connect(gain);
-    gain.connect(masterGain);
-    osc.start(t0);
-    osc.stop(t0 + duration + 0.02);
-  }
-
-  function playRingChime(bullseye = false) {
-    playTone(587.33, 587.33, 0.18, 'triangle', 0.24, 0);
-    playTone(880, 880, 0.24, 'sine', 0.22, 0.06);
-    if (bullseye) playTone(1174.66, 1174.66, 0.3, 'sine', 0.2, 0.12);
-  }
-
-  function playTouchdownChirp() {
-    playTone(320, 140, 0.16, 'triangle', 0.25, 0);
-    playTone(520, 390, 0.12, 'sine', 0.16, 0.05);
-  }
-
-  function playImpactThud(severe = false) {
-    playTone(135, 34, severe ? 0.45 : 0.24, 'sawtooth', severe ? 0.38 : 0.28, 0);
-    playTone(90, 28, severe ? 0.5 : 0.22, 'triangle', severe ? 0.34 : 0.22, 0.02);
-  }
-
-  function playCautionTone(freq = 780) {
-    playTone(freq, freq, 0.11, 'square', 0.09, 0);
-  }
-
-  function playMissionComplete() {
-    playTone(523.25, 523.25, 0.22, 'triangle', 0.22, 0);
-    playTone(659.25, 659.25, 0.24, 'triangle', 0.22, 0.1);
-    playTone(783.99, 783.99, 0.28, 'triangle', 0.24, 0.2);
-    playTone(1046.5, 1046.5, 0.48, 'sine', 0.26, 0.32);
-  }
-
-  return {
-    ensureStarted,
-    toggleMute,
-    updateFlightSound,
-    playRingChime,
-    playTouchdownChirp,
-    playImpactThud,
-    playMissionComplete,
-  };
+ let ctx = null, mGain = null, oscA = null, oscB = null, eFilt = null, eGain = null;
+ let wSrc = null, wFilt = null, wGain = null, muted = false, init = false, cCool = 0;
+ function ensureStarted() {
+  if (init) { if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  try {
+   ctx = new AC();
+   mGain = ctx.createGain(); mGain.gain.value = muted ? 0 : 0.32; mGain.connect(ctx.destination);
+   eFilt = ctx.createBiquadFilter(); eFilt.type = 'lowpass'; eFilt.frequency.value = 240; eFilt.Q.value = 1.6;
+   eGain = ctx.createGain(); eGain.gain.value = 0.001;
+   oscA = ctx.createOscillator(); oscA.type = 'sawtooth'; oscA.frequency.value = 64;
+   oscB = ctx.createOscillator(); oscB.type = 'triangle'; oscB.frequency.value = 128.5;
+   oscA.connect(eFilt); oscB.connect(eFilt); eFilt.connect(eGain); eGain.connect(mGain);
+   oscA.start(); oscB.start();
+   const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+   let last = 0;
+   for (let i = 0; i < len; i += 1) { last = (last + 0.06 * (Math.random() * 2 - 1)) / 1.06; d[i] = last * 3.2; }
+   wSrc = ctx.createBufferSource(); wSrc.buffer = buf; wSrc.loop = true;
+   wFilt = ctx.createBiquadFilter(); wFilt.type = 'bandpass'; wFilt.frequency.value = 520; wFilt.Q.value = 0.9;
+   wGain = ctx.createGain(); wGain.gain.value = 0.001;
+   wSrc.connect(wFilt); wFilt.connect(wGain); wGain.connect(mGain); wSrc.start();
+   init = true;
+  } catch { init = false; }
+ }
+ function setMuted(f) {
+  muted = Boolean(f);
+  if (mGain && ctx) mGain.gain.setTargetAtTime(muted ? 0 : 0.32, ctx.currentTime, 0.05);
+  return muted;
+ }
+ const toggleMute = () => setMuted(!muted);
+ function updateFlightSound(p, w, act, dt) {
+  if (!init || !ctx) return;
+  const t = ctx.currentTime;
+  cCool = Math.max(0, cCool - dt);
+  if (!act || p.crashed) { eGain.gain.setTargetAtTime(0.0001, t, 0.14); wGain.gain.setTargetAtTime(0.0001, t, 0.14); return; }
+  const pwr = p.fuel > 0, f = pwr ? 52 + p.throttle * 66 + p.speed * 0.28 : 28;
+  oscA.frequency.setTargetAtTime(f, t, 0.08); oscB.frequency.setTargetAtTime(f * 2.01, t, 0.08);
+  eFilt.frequency.setTargetAtTime(pwr ? 180 + p.throttle * 420 : 110, t, 0.08);
+  eGain.gain.setTargetAtTime(pwr ? 0.12 + p.throttle * 0.14 : 0.015, t, 0.1);
+  const sf = Math.min(1, p.speed / 85), sb = w.mission.weather === 'storm' ? 0.14 : 0, bb = p.airbrake ? 0.1 : 0;
+  wFilt.frequency.setTargetAtTime(340 + sf * 920 + (p.airbrake ? 460 : 0), t, 0.08);
+  wGain.gain.setTargetAtTime(0.03 + sf * 0.2 + sb + bb, t, 0.1);
+  if ((p.stalling || p.terrainWarn) && cCool <= 0) { playCautionTone(p.terrainWarn ? 980 : 760); cCool = 0.55; }
+ }
+ function playTone(f0, f1, dur, type = 'sine', vol = 0.22, del = 0) {
+  if (!init || !ctx || muted) return;
+  const t0 = ctx.currentTime + del, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t0);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+  g.gain.setValueAtTime(0.001, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.015); g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
+  o.connect(g); g.connect(mGain); o.start(t0); o.stop(t0 + dur + 0.02);
+ }
+ function playRingChime(bull = false) {
+  playTone(587.33, 587.33, 0.18, 'triangle', 0.24, 0); playTone(880, 880, 0.24, 'sine', 0.22, 0.06);
+  if (bull) playTone(1174.66, 1174.66, 0.3, 'sine', 0.2, 0.12);
+ }
+ function playTouchdownChirp() { playTone(320, 140, 0.16, 'triangle', 0.25, 0); playTone(520, 390, 0.12, 'sine', 0.16, 0.05); }
+ function playImpactThud(sev = false) {
+  playTone(135, 34, sev ? 0.45 : 0.24, 'sawtooth', sev ? 0.38 : 0.28, 0);
+  playTone(90, 28, sev ? 0.5 : 0.22, 'triangle', sev ? 0.34 : 0.22, 0.02);
+ }
+ function playCautionTone(f = 780) { playTone(f, f, 0.11, 'square', 0.09, 0); }
+ function playMissionComplete() {
+  playTone(523.25, 523.25, 0.22, 'triangle', 0.22, 0); playTone(659.25, 659.25, 0.24, 'triangle', 0.22, 0.1);
+  playTone(783.99, 783.99, 0.28, 'triangle', 0.24, 0.2); playTone(1046.5, 1046.5, 0.48, 'sine', 0.26, 0.32);
+ }
+ return { ensureStarted, toggleMute, updateFlightSound, playRingChime, playTouchdownChirp, playImpactThud, playMissionComplete };
 }

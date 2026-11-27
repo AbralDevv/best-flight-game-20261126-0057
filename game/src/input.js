@@ -1,139 +1,57 @@
-
-export function createInput(canvas, callbacks = {}) {
-  const keys = new Set();
-  const mouse = {
-    active: false,
-    nx: 0,
-    ny: 0,
-    lastMoveTime: 0,
-  };
-  let invertPitch = false;
-
-  const preventKeys = new Set([
-    'ArrowUp',
-    'ArrowDown',
-    'ArrowLeft',
-    'ArrowRight',
-    'Space',
-  ]);
-
-  function onKeyDown(event) {
-    const code = event.code;
-    if (preventKeys.has(code)) event.preventDefault();
-    keys.add(code);
-
-    if (event.repeat) return;
-    if (code === 'Enter') callbacks.onStartOrNext?.();
-    else if (code === 'KeyP' || code === 'Escape') callbacks.onPause?.();
-    else if (code === 'KeyR') callbacks.onRestart?.();
-    else if (code === 'KeyM') callbacks.onMute?.();
-    else if (code === 'KeyC') callbacks.onToggleCockpit?.();
-    else if (code === 'KeyI') {
-      invertPitch = !invertPitch;
-      callbacks.onInvertToggle?.(invertPitch);
-    } else if (code === 'Digit1') callbacks.onSelectMission?.(0);
-    else if (code === 'Digit2') callbacks.onSelectMission?.(1);
-    else if (code === 'Digit3') callbacks.onSelectMission?.(2);
-    else if (code === 'Digit4') callbacks.onSelectMission?.(3);
-    else if (code === 'Digit5') callbacks.onSelectMission?.(4);
+export function createInput(canvas, cb = {}) {
+ const keys = new Set(), m = { active: false, nx: 0, ny: 0, t: 0 };
+ let inv = false;
+ const prev = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
+ function onKD(e) {
+  const c = e.code;
+  if (prev.has(c)) e.preventDefault();
+  keys.add(c);
+  if (e.repeat) return;
+  if (c === 'Enter') cb.onStartOrNext?.();
+  else if (c === 'KeyP' || c === 'Escape') cb.onPause?.();
+  else if (c === 'KeyR') cb.onRestart?.();
+  else if (c === 'KeyM') cb.onMute?.();
+  else if (c === 'KeyC') cb.onToggleCockpit?.();
+  else if (c === 'KeyI') { inv = !inv; cb.onInvertToggle?.(inv); }
+  else if (/^Digit[1-6]$/.test(c)) cb.onSelectMission?.(Number(c[5]) - 1);
+ }
+ const onKU = (e) => keys.delete(e.code);
+ const onBlur = () => { keys.clear(); m.active = false; m.nx = m.ny = 0; };
+ function onMM(e) {
+  const r = canvas.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return;
+  m.nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
+  m.ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
+  m.active = true; m.t = performance.now();
+ }
+ const onML = () => { m.active = false; m.nx = m.ny = 0; };
+ const onPD = (e) => { const r = canvas.getBoundingClientRect(); cb.onClick?.(e.clientX - r.left, e.clientY - r.top, r.width, r.height); };
+ window.addEventListener('keydown', onKD, { passive: false });
+ window.addEventListener('keyup', onKU);
+ window.addEventListener('blur', onBlur);
+ canvas.addEventListener('mousemove', onMM);
+ canvas.addEventListener('mouseleave', onML);
+ canvas.addEventListener('pointerdown', onPD);
+ function sampleControls() {
+  let roll = 0, pitch = 0, thr = 0;
+  if (keys.has('ArrowLeft') || keys.has('KeyA')) roll -= 1;
+  if (keys.has('ArrowRight') || keys.has('KeyD')) roll += 1;
+  if (keys.has('ArrowUp') || keys.has('KeyW')) pitch += 1;
+  if (keys.has('ArrowDown') || keys.has('KeyS')) pitch -= 1;
+  if (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyE') || keys.has('PageUp')) thr += 1;
+  if (keys.has('ControlLeft') || keys.has('ControlRight') || keys.has('KeyQ') || keys.has('PageDown')) thr -= 1;
+  if (roll === 0 && pitch === 0 && m.active && performance.now() - m.t < 3500) {
+   const dz = 0.08;
+   roll = (Math.abs(m.nx) > dz ? (m.nx - Math.sign(m.nx) * dz) / (1 - dz) : 0) * 0.62;
+   pitch = -(Math.abs(m.ny) > dz ? (m.ny - Math.sign(m.ny) * dz) / (1 - dz) : 0) * 0.56;
   }
-
-  function onKeyUp(event) {
-    keys.delete(event.code);
-  }
-
-  function onBlur() {
-    keys.clear();
-    mouse.active = false;
-    mouse.nx = 0;
-    mouse.ny = 0;
-  }
-
-  function onMouseMove(event) {
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-    mouse.nx = Math.max(-1, Math.min(1, nx));
-    mouse.ny = Math.max(-1, Math.min(1, ny));
-    mouse.active = true;
-    mouse.lastMoveTime = performance.now();
-  }
-
-  function onMouseLeave() {
-    mouse.active = false;
-    mouse.nx = 0;
-    mouse.ny = 0;
-  }
-
-  function onPointerDown(event) {
-    const rect = canvas.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const y = event.clientY - rect.top;
-    callbacks.onClick?.(x, y, rect.width, rect.height);
-  }
-
-  window.addEventListener('keydown', onKeyDown, { passive: false });
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', onBlur);
-  canvas.addEventListener('mousemove', onMouseMove);
-  canvas.addEventListener('mouseleave', onMouseLeave);
-  canvas.addEventListener('pointerdown', onPointerDown);
-
-  function sampleControls() {
-    let roll = 0;
-    let pitch = 0;
-    let throttleDelta = 0;
-
-    if (keys.has('ArrowLeft') || keys.has('KeyA')) roll -= 1;
-    if (keys.has('ArrowRight') || keys.has('KeyD')) roll += 1;
-    if (keys.has('ArrowUp') || keys.has('KeyW')) pitch += 1;
-    if (keys.has('ArrowDown') || keys.has('KeyS')) pitch -= 1;
-
-    if (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyE') || keys.has('PageUp')) {
-      throttleDelta += 1;
-    }
-    if (
-      keys.has('ControlLeft') ||
-      keys.has('ControlRight') ||
-      keys.has('KeyQ') ||
-      keys.has('PageDown')
-    ) {
-      throttleDelta -= 1;
-    }
-
-    const keyboardSteering = roll !== 0 || pitch !== 0;
-
-    if (!keyboardSteering && mouse.active && performance.now() - mouse.lastMoveTime < 3500) {
-      const deadzone = 0.08;
-      const mx = Math.abs(mouse.nx) > deadzone ? (mouse.nx - Math.sign(mouse.nx) * deadzone) / (1 - deadzone) : 0;
-      const my = Math.abs(mouse.ny) > deadzone ? (mouse.ny - Math.sign(mouse.ny) * deadzone) / (1 - deadzone) : 0;
-      roll = mx * 0.62;
-      pitch = -my * 0.56;
-    }
-
-    if (invertPitch) pitch = -pitch;
-
-    return {
-      roll,
-      pitch,
-      throttleDelta,
-      airbrake: keys.has('Space'),
-      invertPitch,
-    };
-  }
-
-  function destroy() {
-    window.removeEventListener('keydown', onKeyDown);
-    window.removeEventListener('keyup', onKeyUp);
-    window.removeEventListener('blur', onBlur);
-    canvas.removeEventListener('mousemove', onMouseMove);
-    canvas.removeEventListener('mouseleave', onMouseLeave);
-    canvas.removeEventListener('pointerdown', onPointerDown);
-  }
-
-  return {
-    sampleControls,
-    destroy,
-  };
+  if (inv) pitch = -pitch;
+  return { roll, pitch, throttleDelta: thr, airbrake: keys.has('Space'), invertPitch: inv };
+ }
+ function destroy() {
+  window.removeEventListener('keydown', onKD); window.removeEventListener('keyup', onKU);
+  window.removeEventListener('blur', onBlur); canvas.removeEventListener('mousemove', onMM);
+  canvas.removeEventListener('mouseleave', onML); canvas.removeEventListener('pointerdown', onPD);
+ }
+ return { sampleControls, destroy };
 }
