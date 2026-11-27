@@ -10,26 +10,26 @@ export function drawSkyAndOcean(c, t, w, pal) {
  c.fillStyle = lg(c, 0, 0, 0, max(1, hy + 20), [[0, pal.top], [0.56, pal.mid], [1, pal.hor]]); c.fillRect(0, 0, t.width, t.height);
  const sd = pal.dir, sp = projectPoint(t, t.x + sd.x * 1400, t.y + sd.y * 1400, t.z + sd.z * 1400);
  if (wx === 'night') {
-  c.fillStyle = 'rgba(220,234,255,0.88)';
-  for (let i = 0; i < 85; i += 1) { c.globalAlpha = 0.35 + 0.55 * abs(sin(w.time * 1.4 + i)); c.fillRect(((i * 173.3) % 1) * t.width, ((i * 97.7) % 1) * max(40, hy * 0.85), 1.8, 1.8); }
+  c.fillStyle = 'rgba(226,238,255,0.9)';
+  for (let i = 0; i < 85; i += 1) { c.globalAlpha = 0.38 + 0.54 * abs(sin(w.time * 1.4 + i)); c.fillRect(((i * 173.3) % 1) * t.width, ((i * 97.7) % 1) * max(40, hy * 0.85), 1.9, 1.9); }
   c.globalAlpha = 1;
  }
  if (sp && sp.sy > -120 && sp.sy < hy + 60) {
-  const R = wx === 'sunset' ? 46 : 30;
-  c.fillStyle = rg(c, sp.sx, sp.sy, 4, R * 4.2, [[0, pal.glow], [0.55, wx === 'sunset' ? 'rgba(255,88,32,0.28)' : 'rgba(255,200,120,0.12)'], [1, 'rgba(255,140,60,0)']]);
-  c.beginPath(); c.arc(sp.sx, sp.sy, R * 4.2, 0, TAU); c.fill(); c.fillStyle = pal.sun; c.beginPath(); c.arc(sp.sx, sp.sy, R, 0, TAU); c.fill();
+  const R = wx === 'sunset' ? 48 : 30;
+  c.fillStyle = rg(c, sp.sx, sp.sy, 4, R * 4.4, [[0, pal.glow], [0.55, wx === 'sunset' ? 'rgba(255,102,36,0.32)' : 'rgba(255,200,120,0.14)'], [1, 'rgba(255,140,60,0)']]);
+  c.beginPath(); c.arc(sp.sx, sp.sy, R * 4.4, 0, TAU); c.fill(); c.fillStyle = pal.sun; c.beginPath(); c.arc(sp.sx, sp.sy, R, 0, TAU); c.fill();
  }
  if (hy < t.height) {
   const y0 = max(0, hy); c.fillStyle = lg(c, 0, y0, 0, t.height, [[0, pal.far], [0.42, pal.sea], [1, pal.near]]); c.fillRect(0, y0, t.width, t.height - y0);
-  c.fillStyle = wx === 'sunset' ? 'rgba(255,178,86,0.24)' : wx === 'night' ? 'rgba(132,168,236,0.14)' : 'rgba(195,248,255,0.24)';
-  for (let i = 0; i < 34; i += 1) { const f = (i + 0.5) / 34; c.fillRect(((i * 211.7 + w.time * (18 + f * 24)) % (t.width + 180)) - 90, hy + f * f * (t.height - hy), 34 + f * 140, 1.5 + f * 1.8); }
+  c.fillStyle = wx === 'sunset' ? 'rgba(255,206,112,0.34)' : wx === 'night' ? 'rgba(156,192,255,0.22)' : 'rgba(195,248,255,0.24)';
+  for (let i = 0; i < 36; i += 1) { const f = (i + 0.5) / 36; c.fillRect(((i * 211.7 + w.time * (18 + f * 24)) % (t.width + 180)) - 90, hy + f * f * (t.height - hy), 36 + f * 145, 1.6 + f * 2); }
   if (sp) {
-   c.fillStyle = pal.glow;
-   for (let i = 0; i < 24; i += 1) { const f = i / 24, gw = 26 + f * 120; c.globalAlpha = (0.14 + (1 - f) * 0.24) * (wx === 'sunset' ? 1.25 : 0.85); c.fillRect(sp.sx + sin(i * 2.7 + w.time * 0.8) * (10 + f * 36) - gw * 0.5, hy + 6 + f * f * (t.height - hy - 12), gw, 2 + f * 2.2); }
+   c.fillStyle = wx === 'sunset' ? 'rgba(255,208,108,0.75)' : pal.glow;
+   for (let i = 0; i < 24; i += 1) { const f = i / 24, gw = 30 + f * 136; c.globalAlpha = (0.16 + (1 - f) * 0.28) * (wx === 'sunset' ? 1.15 : 0.85); c.fillRect(sp.sx + sin(i * 2.7 + w.time * 0.8) * (10 + f * 36) - gw * 0.5, hy + 6 + f * f * (t.height - hy - 12), gw, 2.2 + f * 2.4); }
    c.globalAlpha = 1;
   }
  }
- c.fillStyle = lg(c, 0, hy - 34, 0, hy + 34, [[0, 'rgba(0,0,0,0)'], [0.5, pal.haze], [1, 'rgba(0,0,0,0)']]); c.fillRect(0, hy - 34, t.width, 68);
+ c.fillStyle = lg(c, 0, hy - 36, 0, hy + 36, [[0, 'rgba(0,0,0,0)'], [0.5, pal.haze], [1, 'rgba(0,0,0,0)']]); c.fillRect(0, hy - 36, t.width, 72);
 }
 
 export function drawVolumetricClouds(c, t, w, pal) {
@@ -47,30 +47,31 @@ export function drawLightningBolt(c, t, w) {
  if (!w.lightning?.active) return;
  const L = w.lightning, tp = projectPoint(t, L.x, 340, L.z), bt = projectPoint(t, L.x + 24, 2, L.z + 10); if (!tp || !bt) return;
  c.save();
- c.fillStyle = rg(c, tp.sx, tp.sy + 40, 10, t.width * 0.45, [[0, 'rgba(190,224,255,0.28)'], [1, 'rgba(120,170,255,0)']]); c.fillRect(0, 0, t.width, t.height);
+ c.fillStyle = rg(c, tp.sx, tp.sy + 48, 12, t.width * 0.52, [[0, 'rgba(204,234,255,0.36)'], [0.5, 'rgba(136,188,255,0.14)'], [1, 'rgba(120,170,255,0)']]); c.fillRect(0, 0, t.width, t.height);
  const ps = [{ x: tp.sx, y: max(0, tp.sy) }];
- for (let i = 1; i <= 8; i += 1) { const f = i / 8; ps.push({ x: tp.sx + (bt.sx - tp.sx) * f + (i < 8 ? sin(i * 19.37 + L.x * 0.11) * 26 * (1 - f * 0.35) : 0), y: tp.sy + (bt.sy - tp.sy) * f }); }
+ for (let i = 1; i <= 8; i += 1) { const f = i / 8; ps.push({ x: tp.sx + (bt.sx - tp.sx) * f + (i < 8 ? sin(i * 19.37 + L.x * 0.11) * 28 * (1 - f * 0.35) : 0), y: tp.sy + (bt.sy - tp.sy) * f }); }
  const ch = (a, cl, lw) => { c.strokeStyle = cl; c.lineWidth = lw; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); a.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.stroke(); };
- const b1 = [ps[2], { x: ps[2].x - 32, y: ps[2].y + 42 }, { x: ps[2].x - 54, y: ps[2].y + 92 }], b2 = [ps[4], { x: ps[4].x + 36, y: ps[4].y + 48 }, { x: ps[4].x + 56, y: ps[4].y + 84 }];
- ch(ps, 'rgba(130,192,255,0.42)', 16); ch(b1, 'rgba(130,192,255,0.34)', 9); ch(b2, 'rgba(130,192,255,0.34)', 8);
- ch(ps, '#fff', 4.2); ch(b1, '#eef7ff', 2.2); ch(b2, '#eef7ff', 2); c.restore();
+ const b1 = [ps[2], { x: ps[2].x - 36, y: ps[2].y + 44 }, { x: ps[2].x - 62, y: ps[2].y + 96 }], b2 = [ps[4], { x: ps[4].x + 40, y: ps[4].y + 50 }, { x: ps[4].x + 64, y: ps[4].y + 88 }];
+ ch(ps, 'rgba(136,204,255,0.52)', 22); ch(b1, 'rgba(136,204,255,0.42)', 12); ch(b2, 'rgba(136,204,255,0.42)', 11);
+ ch(ps, '#fff', 5.4); ch(b1, '#f2f9ff', 2.8); ch(b2, '#f2f9ff', 2.6); c.restore();
 }
 
 export function drawSearchlightCone(c, t, p, w, ck = false) {
  if (!p.searchlightOn) return;
- const rw = w.diverted && w.altRunway ? w.altRunway : w.runway, ax = w.rescueVessel ? w.rescueVessel.x * 0.45 + rw.thresholdPos.x * 0.55 : rw.thresholdPos.x, az = w.rescueVessel ? w.rescueVessel.z * 0.45 + rw.thresholdPos.z * 0.55 : rw.thresholdPos.z;
+ const rw = w.diverted && w.altRunway ? w.altRunway : w.runway, ax = w.rescueVessel ? w.rescueVessel.x * 0.4 + rw.thresholdPos.x * 0.6 : rw.thresholdPos.x, az = w.rescueVessel ? w.rescueVessel.z * 0.4 + rw.thresholdPos.z * 0.6 : rw.thresholdPos.z;
  const tg = projectPoint(t, ax, 2, az) || projectPoint(t, p.x + sin(p.yaw) * 260, 2, p.z + cos(p.yaw) * 260); if (!tg) return;
- const pt = ck ? null : projectPoint(t, p.x + sin(p.yaw) * 6, p.y - 1.2, p.z + cos(p.yaw) * 6), sx = pt ? pt.sx : t.cx, sy = pt ? pt.sy : t.height - 236;
- const dx = tg.sx - sx, dy = tg.sy - sy, l = hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, sp = ck ? 96 : 44;
- c.fillStyle = lg(c, sx, sy, tg.sx, tg.sy, [[0, 'rgba(255,232,148,0.46)'], [0.55, 'rgba(255,214,112,0.22)'], [1, 'rgba(255,220,120,0.03)']]);
- c.beginPath(); c.moveTo(sx - nx * 8, sy - ny * 8); c.lineTo(sx + nx * 8, sy + ny * 8); c.lineTo(tg.sx + nx * sp, tg.sy + ny * sp); c.lineTo(tg.sx - nx * sp, tg.sy - ny * sp); c.closePath(); c.fill();
- c.fillStyle = rg(c, tg.sx, tg.sy, 4, sp * 1.1, [[0, 'rgba(255,244,186,0.52)'], [0.5, 'rgba(255,214,108,0.22)'], [1, 'rgba(255,200,90,0)']]);
- c.beginPath(); c.ellipse(tg.sx, tg.sy, sp * 1.1, sp * 0.42, 0, 0, TAU); c.fill();
+ const pt = ck ? null : projectPoint(t, p.x + sin(p.yaw) * 6, p.y - 1.2, p.z + cos(p.yaw) * 6), sx = pt ? pt.sx : t.cx, sy = pt ? pt.sy : t.height - 270;
+ const dx = tg.sx - sx, dy = tg.sy - sy, l = hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, sp = ck ? 132 : 52;
+ const cone = (w0, w1, g) => { c.fillStyle = g; c.beginPath(); c.moveTo(sx - nx * w0, sy - ny * w0); c.lineTo(sx + nx * w0, sy + ny * w0); c.lineTo(tg.sx + nx * w1, tg.sy + ny * w1); c.lineTo(tg.sx - nx * w1, tg.sy - ny * w1); c.closePath(); c.fill(); };
+ cone(12, sp, lg(c, sx, sy, tg.sx, tg.sy, [[0, 'rgba(255,242,172,0.58)'], [0.55, 'rgba(255,222,120,0.3)'], [1, 'rgba(255,220,120,0.06)']]));
+ cone(5, sp * 0.46, lg(c, sx, sy, tg.sx, tg.sy, [[0, 'rgba(255,252,224,0.62)'], [0.65, 'rgba(255,234,156,0.22)'], [1, 'rgba(255,234,156,0)']]));
+ c.fillStyle = rg(c, tg.sx, tg.sy, 6, sp * 1.25, [[0, 'rgba(255,248,202,0.68)'], [0.48, 'rgba(255,220,118,0.3)'], [1, 'rgba(255,200,90,0)']]);
+ c.beginPath(); c.ellipse(tg.sx, tg.sy, sp * 1.25, sp * 0.46, 0, 0, TAU); c.fill();
 }
 
 export function drawRainStreaks(c, W, H, w, pal) {
  const ri = pal.rain || 0; if (ri <= 0) return;
- c.strokeStyle = w.mission.weather === 'night' ? 'rgba(182,216,255,0.34)' : 'rgba(205,228,248,0.34)'; c.lineWidth = 1.2; c.beginPath();
- for (let i = 0; i < floor(ri * 125); i += 1) { const x = ((i * 137.5 + w.time * 260) % (W + 40)) - 20, y = ((i * 89.3 + w.time * 640) % (H + 30)) - 15; c.moveTo(x, y); c.lineTo(x - 6, y + 20); }
+ c.strokeStyle = w.mission.weather === 'night' ? 'rgba(192,224,255,0.36)' : 'rgba(205,228,248,0.34)'; c.lineWidth = 1.3; c.beginPath();
+ for (let i = 0; i < floor(ri * 120); i += 1) { const x = ((i * 137.5 + w.time * 260) % (W + 40)) - 20, y = ((i * 89.3 + w.time * 640) % (H + 30)) - 15; c.moveTo(x, y); c.lineTo(x - 6, y + 20); }
  c.stroke();
 }

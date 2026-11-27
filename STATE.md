@@ -328,3 +328,43 @@ Judge sees only (a) a contact sheet (cover 768x480 + 3 small panels) and (b) a s
   - `screenshots/3-scoop.jpg` (`?shot=scoop&seed=1`): **145,715 B** (`byte-identical=true`) — M04 sunlit turquoise lagoon amphibious pontoon skim throwing twin white rooster-tail spray plumes, cyan `SCOOPING WATER 72%` gauge, BINGO divert banner, AI wingman, golden ring & ridge fire ahead.
   - `screenshots/4-end.jpg` (`?shot=end&seed=1`): **144,806 B** (`byte-identical=true`) — M05 diverted landing debrief on `REEF ALT STRIP 27` with large gold `S` medallion, green `184 FPM · GREASED`, amber `DIVERTED AT 19% BINGO · REEF ALT`, `HULL DAMAGE 84% (-16%)`, and visual Archipelago Flight-Track Map (`M01`–`M07` badges) over parked aircraft with brake smoke & deployed flaps.
 - **Deterministic Bundle (`node main.ts`):** `diff -r /tmp/out-r5a /tmp/out-r5b` → **BYTE-IDENTICAL**; `dossier.json` = `935,095 B`, `dossier.text` = **`155,042 / 163,840 B`** (`8,798 B` headroom), `hasTrunc: false`, `images: 4`.
+
+
+---
+
+## R5-improvements (6 Perbaikan Visual & Readability — Contact Sheet `768×432` + `3×256×144`)
+
+- **Anchor:** `makefun anchor 7d15aac09dcfae502681ec3c4a91fb65f075cc90 round 34297522`
+- **Contact sheet baru:** `/home/hatch/workspace/r5-scratch/finisher/contact-sheet-r5b.jpg` (`768×576`, cover `768×432` + 3×`256×144`, q=90)
+- **Identitas tetap:** 7 misi `M01`–`M07`, sunset fire-drop, lagoon scoop, night rescue, BINGO divert; zero fitur F1–F13 dipotong.
+
+### Perubahan yang Diterapkan (Full-File Rewrite pada 10 Modul)
+1. **Panel kokpit terbaca jelas di `256×144` (`cockpit.js`, `ils.js`, `weather.js`, `config.js`, `shots.js`):**
+   - Dashboard dinaikkan ke `232px` dengan floodlight amber hangat & skala penuh `1280px` (responsive mobile via transform scale), berisi 6 instrumen menyala terang (`HDG`, `ASI`, `ATTITUDE GYRO` r=74, `ALT`, `ILS 109.9` magenta glow, plus 4 bar terang `THR`/`FUEL`/`HULL`/`VSI`) dan 5 lampu annunciator lebar (`BINGO 26%`, `HULL 78%`, `FLAPS 20°`, `WATER 0%`, `LIGHT ON`).
+   - Langit/laut M07 Night Storm diterangkan ke midnight navy yang terbaca, searchlight cone & lightning diperkuat, alert penghalang dibersihkan, dan pesawat dimajukan ke `z = rw.z - 405` sehingga runway `STORM HARBOR · RWY 09`, 4 lampu PAPI `2R 2W`, dan `SOS TRAWLER` jelas di `256×144`.
+2. **Runway/PAPI kelihatan di cover (`hud.js`, `render.js`, `shots.js`):**
+   - Tambah pill HUD besar **`RWY 27 · ILS 111.3 · PAPI 2R 2W`** dengan 4 lampu PAPI menyala (2 merah 2 putih dari `getPapiStatus` live) tepat di bawah banner BINGO.
+   - Framing kamera cover (`shots.js`) & callout 3D (`render.js`) menampilkan **`FIRELINE · RWY 04`** (strip tarmac, hangar, menara, mercusuar, lampu edge/PAPI) di depan hidung pesawat berdampingan dengan `RING 3 · 185m`.
+3. **Water cascade dipertebal/diterangkan (`aircraft.js`):**
+   - Plume balistik diperlebar hampir 2× (`hw` maks `76px`) dengan outer cyan veil, inti putih-cyan pekat (`alpha 0.96`), 6 pita air internal, 46 garis spray, dan 5 kabut mist dispersi yang jelas di `256px`.
+4. **Kontras pesawat cover dinaikkan (`config.js`, `aircraft.js`, `render.js`, `shots.js`):**
+   - Laut sunset diganti dari merah gelap muram menjadi biru-teal senja (`#28587a → #1c4f72 → #0f334f`) dengan pantulan emas matahari agar pesawat merah-putih-emas kontras tajam.
+   - Livery pesawat diterangkan + rim light emas senja (`#ffea98`) pada poligon terurut kedalaman (tanpa efek x-ray).
+5. **Panel debrief dibersihkan (`screens.js`, `hud.js`, `shots.js`):**
+   - Medali **`S`** diperbesar (`110×110`, font `76px`), kartu skor dipadatkan menjadi baris-baris besar bebas teks kecil smear (`184 FPM · GREASED`, `DIVERTED · REEF ALT`, `3/3 · 84%`, `6,343`), peta **`FLIGHT-TRACK MAP`** diperbesar (`560×304`) dengan jalur emas tebal + label runway jelas, dan side-tape/mini-radar redundan disembunyikan saat `COMPLETE`.
+6. **Teks objektif cover diperbesar (`hud.js`):**
+   - Kartu objektif kiri-atas diperbesar (`426×76`) dengan teks utama **`Drop water on fire 2/3 · TANK 65%`** naik dari `13px` → `19px` bold putih kontras tinggi.
+7. **Diet byte netral-negatif (`render.js`, `hud.js`, `aircraft.js`, `plane.js`):**
+   - Raw source turun dari `153,844 B` → **`149,611 B`** (−4,233 B, jauh di bawah batas `155,000 B`) tanpa memangkas fitur F1–F13.
+
+### Bukti Tes Mekanis (0 Gagal)
+- **Raw source (`wc -c game/src/*.js game/index.html`):** **`149,611 B`** (`≤ 155,000 B`, 18 file).
+- **Dossier (`node main.ts` → `/tmp/out-r5c`):** `dossier.json` = `960,447 B`, `dossier.text` = **`150,809 / 163,840 B`** (`13,031 B` headroom), `hasTrunc: false`; 5 fungsi kedalaman (`evaluateFuelDivert`, `fuelDecisionBingo`, `gradeTouchdownFPM`, `releaseWaterDrop`, `selectDivertRunway`) semua muncul di pos `1086–1255` (dalam 1.536 token pertama).
+- **Syntax:** `node --check game/src/*.js` → **17/17 PASS**.
+- **Autopilot (`autopilot-test.mjs`):** 7/7 misi `M01`–`M07` **0 crash, 0 fail** + cek eksplisit M05 scoop→drop (`firesOut=2`, `intensity=0`), `[G]` divert mendarat di `REEF ALT STRIP 27` (`365 FPM`, `divertedToAlt=true`), M07 night rescue (`flaps CL 0.99→1.31`, lightning, searchlight, landing OK), 4/4 shot stagers PASS.
+- **Chrome QA (`flight-qa.mjs`, CDP `1280×720` & `390×844`):** **0 console error, 0 page error, 0 external request, 0 overflow** (desktop & mobile), seluruh kontrol (`Digit7`, `Enter`, `F`, `X`, `G`, `C`, `P`, `R`) PASS.
+- **4 Screenshot Deterministik (`1280×720`, q=88, ≤256 KiB, 2× capture byte-identical):**
+  - `screenshots/1-start.jpg`: `155,567 B`, `byte-identical=true`
+  - `screenshots/2-cockpit.jpg`: `162,144 B`, `byte-identical=true`
+  - `screenshots/3-scoop.jpg`: `154,464 B`, `byte-identical=true`
+  - `screenshots/4-end.jpg`: `133,204 B`, `byte-identical=true`

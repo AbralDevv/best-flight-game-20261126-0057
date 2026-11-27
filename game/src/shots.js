@@ -17,30 +17,31 @@ export function stageShotScene(shot, seed) {
  const out = (sc, cs, ck = false, bd = null) => ({ screen: sc, selectedMissionIndex: mi, missionIndex: mi, world: w, plane: p, cam, traffic: tr, progress: pr, breakdown: bd, campaignScore: cs, cockpitView: ck });
  if (s === 'cover') {
   sim(14.5);
-  const f = w.fires[0] || { x: 198, y: 24, z: 530 }, yaw = atan2(w.runway.x - (f.x - 20), w.runway.z - (f.z - 26)) + 0.08, sy = sin(yaw), cy = cos(yaw);
-  Object.assign(p, { x: f.x - 20, y: max(f.y + 34, 66), z: f.z - 26, yaw, pitch: -0.04, roll: 0.3, speed: 55.6, throttle: 0.72, vx: sy * 55.6, vz: cy * 55.6, vy: -1.4, fuel: 26, health: 82, waterTank: 65, droppingWater: true, dropAnim: 0.9, agl: max(34, 66 - f.y) });
+  const yaw = 0.07, sy = sin(yaw), cy = cos(yaw);
+  Object.assign(p, { x: 150, y: 50, z: 482, yaw, pitch: -0.02, roll: 0.28, speed: 55.6, throttle: 0.72, vx: sy * 55.6, vz: cy * 55.6, vy: -1.4, fuel: 26, health: 82, waterTank: 65, droppingWater: true, dropAnim: 0.9, agl: 45, alertTimer: 0 });
   w.particles = []; w.fires[0].extinguished = false; w.fires[1].extinguished = false; w.fires[2].extinguished = true; pr.firesOut = 1;
-  w.rings.forEach((r, i) => { r.cleared = i < 2; }); pr.ringsCleared = 2; pr.ringScore = 820;
-  if (w.rings[2]) Object.assign(w.rings[2], { x: p.x + sy * 185, y: p.y - 4, z: p.z + cy * 185, yaw });
-  if (tr.planes[0]) Object.assign(tr.planes[0], { x: p.x + sy * 145 - cy * 56, y: p.y + 20, z: p.z + cy * 145 + sy * 56, yaw: yaw + 0.55, roll: 0.34, strobe: true });
+  w.rings.forEach((r, i) => { r.cleared = i !== 2; }); pr.ringsCleared = 2; pr.ringScore = 820;
+  if (w.rings[2]) Object.assign(w.rings[2], { x: p.x + sin(0.14) * 185, y: p.y + 13, z: p.z + cos(0.14) * 185, yaw: 0.14 });
+  if (tr.planes[0]) Object.assign(tr.planes[0], { x: p.x + sin(-0.14) * 155, y: p.y + 24, z: p.z + cos(-0.14) * 155, yaw: 0.52, roll: 0.32, strobe: true });
+  if (tr.planes[1]) Object.assign(tr.planes[1], { x: p.x + sin(0.32) * 235, y: p.y + 42, z: p.z + cos(0.32) * 235, yaw: -0.35, roll: -0.26, strobe: true });
   p.wingtipTrails = [[], []];
   for (let k = 0; k < 18; k += 1) { const d = k * 3.4; p.wingtipTrails[0].push({ x: p.x - 7.5 * cy - d * sy, y: p.y + 2.4 + k * 0.08, z: p.z + 7.5 * sy - d * cy, alpha: 0.75 }); p.wingtipTrails[1].push({ x: p.x + 7.5 * cy - d * sy, y: p.y - 1.8 + k * 0.08, z: p.z - 7.5 * sy - d * cy, alpha: 0.75 }); }
-  Object.assign(cam, { distOverride: 21.2, heightOverride: 2.8, yawOffset: -0.44, panYaw: 0.34, pitchOverride: -0.05 }); updateCamera(cam, p, w, STEP, true);
+  Object.assign(cam, { distOverride: 20.6, heightOverride: 1.9, yawOffset: -0.45, panYaw: 0.38, pitchOverride: -0.025 }); updateCamera(cam, p, w, STEP, true);
   return out(SCREEN.PLAYING, 1450);
  }
  if (s === 'cockpit') {
   sim(18);
-  const rw = w.runway, yaw = atan2(16, 520);
-  Object.assign(p, { x: rw.x - 16, y: 43, z: rw.z - 520, yaw, pitch: -0.06, roll: -0.14, speed: 43.2, throttle: 0.44, vx: sin(yaw) * 43.2, vz: cos(yaw) * 43.2, vy: -1.6, flaps: 1, searchlightOn: true, fuel: 26, health: 78, waterTank: 0, agl: 41 });
+  const rw = w.runway, yaw = atan2(14, 405);
+  Object.assign(p, { x: rw.x - 14, y: 35, z: rw.z - 405, yaw, pitch: -0.05, roll: -0.1, speed: 43.2, throttle: 0.44, vx: sin(yaw) * 43.2, vz: cos(yaw) * 43.2, vy: -1.6, flaps: 1, searchlightOn: true, fuel: 26, health: 78, waterTank: 0, agl: 33, alertTimer: 0 });
   w.rings.forEach((r) => { r.cleared = true; }); pr.ringsCleared = m.ringCount; pr.ringScore = 1180;
-  if (w.rescueVessel) Object.assign(w.rescueVessel, { x: rw.x - 58, z: rw.z - 275 });
-  w.lightning = { nextAt: 99, active: true, until: 99, x: rw.x + 115, z: rw.z + 120 };
-  cam.cockpit = true; cam.pitchOverride = -0.11; updateCamera(cam, p, w, STEP, true);
+  if (w.rescueVessel) Object.assign(w.rescueVessel, { x: rw.x - 62, z: rw.z - 220 });
+  w.lightning = { nextAt: 99, active: true, until: 99, x: rw.x + 102, z: rw.z + 110 };
+  cam.cockpit = true; cam.pitchOverride = -0.09; updateCamera(cam, p, w, STEP, true);
   return out(SCREEN.PLAYING, 2840, true);
  }
  if (s === 'scoop') {
   sim(10);
-  Object.assign(p, { x: 24, y: 4.6, z: 215, agl: 2.9, onGround: false, yaw: 0.14, pitch: 0.02, roll: -0.08, speed: 45.3, throttle: 0.64, vy: 0.1, waterTank: 72, scooping: true, fuel: 24, health: 92 });
+  Object.assign(p, { x: 24, y: 4.6, z: 215, agl: 2.9, onGround: false, yaw: 0.14, pitch: 0.02, roll: -0.08, speed: 45.3, throttle: 0.64, vy: 0.1, waterTank: 72, scooping: true, fuel: 24, health: 92, alertTimer: 0 });
   p.vx = sin(p.yaw) * p.speed; p.vz = cos(p.yaw) * p.speed;
   w.rings.forEach((r, i) => { r.cleared = i < 1; }); pr.ringsCleared = 1; pr.ringScore = 420;
   if (w.rings[1]) Object.assign(w.rings[1], { x: 58, y: 26, z: 420, yaw: 0.12 });
@@ -56,7 +57,7 @@ export function stageShotScene(shot, seed) {
  w.rings.forEach((r) => { r.cleared = true; }); pr.ringsCleared = m.ringCount; pr.ringScore = 1850;
  spawnSmokePuff(w, p.x - alt.sinH * 8, alt.y + 0.4, p.z - alt.cosH * 8, 8, '#dce8f2');
  const bd = computeMissionBreakdown(m, pr, p, p.landingMetrics, w);
- Object.assign(cam, { distOverride: 16.5, heightOverride: 4.8, yawOffset: 0.58, panYaw: -0.14, pitchOverride: -0.13 }); updateCamera(cam, p, w, STEP, true);
+ Object.assign(cam, { distOverride: 18.5, heightOverride: 3.4, yawOffset: 0.56, panYaw: -0.14, pitchOverride: 0.015 }); updateCamera(cam, p, w, STEP, true);
  return out(SCREEN.COMPLETE, 4250 + bd.totalScore, false, bd);
 }
 
